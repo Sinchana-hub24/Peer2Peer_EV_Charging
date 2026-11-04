@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customer Dashboard - P2P EV Charging</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background-color: #f4f6f8; }
+    header { background: #1e293b; color: white; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
+    .container { display: flex; height: calc(100vh - 70px); }
+    .sidebar { width: 320px; background: white; padding: 1.5rem; border-right: 1px solid #e2e8f0; overflow-y: auto; }
+    .map-container { flex: 1; background: #e5e7eb; display: flex; align-items: center; justify-content: center; position: relative; }
+    .filter-group { margin-bottom: 1.5rem; }
+    .filter-group label { display: block; font-weight: bold; margin-bottom: 0.5rem; }
+    .station-card { background: white; border: 1px solid #cbd5e1; padding: 1rem; margin-top: 1rem; border-radius: 8px; cursor: pointer; }
+    .station-card:hover { border-color: #2563eb; }
+    .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; }
+    .modal-content { background: white; padding: 2rem; border-radius: 8px; width: 400px; text-align: left; }
+    .close-btn { background: #ef4444; color: white; border: none; padding: 0.5rem 1rem; cursor: pointer; border-radius: 4px; float: right; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h2>⚡ EV ChargePeer</h2>
+    <div>
+      <span>Welcome, Driver!</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <aside class="sidebar">
+      <h3>Find a Charger</h3>
+      
+      <div class="filter-group">
+        <label for="speed-filter">Charger Type</label>
+        <select id="speed-filter">
+          <option value="all">All Types</option>
+          <option value="fast">Fast Charger (DC)</option>
+          <option value="standard">Standard (AC Level 2)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="distance-range">Max Distance: <span id="dist-val">10</span> km</label>
+        <input type="range" id="distance-range" min="1" max="50" value="10">
+      </div>
+
+      <hr>
+
+      <h4>Available Nearby</h4>
+      <div id="station-list">
+        <div class="station-card" onclick="openModal('Downtown Fast Hub', '$0.35/kWh', 'Fast (DC)')">
+          <strong>Downtown Fast Hub</strong>
+          <p>⚡ Fast (DC) • 2.4 km away</p>
+          <p><strong>$0.35 / kWh</strong></p>
+        </div>
+
+        <div class="station-card" onclick="openModal('Suburban Home Charger', '$0.20/kWh', 'Standard')">
+          <strong>Suburban Home Charger</strong>
+          <p>🔌 Standard (AC) • 5.1 km away</p>
+          <p><strong>$0.20 / kWh</strong></p>
+        </div>
+      </div>
+    </aside>
+
+    <main class="map-container">
+      <div style="text-align: center; color: #64748b;">
+        <h3>[ Interactive Map Area ]</h3>
+        <p>Leaflet / Google Maps integration will load here.</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="station-modal" class="modal">
+    <div class="modal-content">
+      <button class="close-btn" onclick="closeModal()">X</button>
+      <h3 id="modal-title">Station Detail</h3>
+      <p id="modal-type">Type: </p>
+      <p id="modal-price">Price: </p>
+      <p>Status: <span style="color: green; font-weight: bold;">Available Now</span></p>
+      <button style="width: 100%; background: #2563eb; color: white; border: none; padding: 0.75rem; margin-top: 1rem; border-radius: 4px; cursor: pointer;" onclick="alert('Booking feature linked to Member 3!')">Book Station</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    function openModal(title, price, type) {
+      document.getElementById('modal-title').innerText = title;
+      document.getElementById('modal-price').innerText = 'Price: ' + price;
+      document.getElementById('modal-type').innerText = 'Type: ' + type;
+      document.getElementById('station-modal').style.display = 'flex';
+    }
+
+    function closeModal() {
+      document.getElementById('station-modal').style.display = 'none';
+    }
+
+    const distRange = document.getElementById('distance-range');
+    const distVal = document.getElementById('dist-val');
+    if(distRange) {
+      distRange.addEventListener('input', (e) => {
+        distVal.innerText = e.target.value;
+      });
+    }
+  </script>
+</body>
+</html>
