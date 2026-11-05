@@ -1,6 +1,5 @@
 // STATE MANAGEMENT & AUTH SERVICE
 let pendingUser = null;
-let otpTimerInterval = null;
 
 // ROUTING & NAVIGATION
 function navigateTo(viewId) {
@@ -24,20 +23,20 @@ function setRegisterRole(role) {
     document.getElementById(`tab-${role}`).classList.add('active');
 }
 
-// FORM HANDLERS
+// FORM HANDLERS (Direct registration without OTP)
 function handleRegister(event) {
     event.preventDefault();
 
     const name = document.getElementById('register-name').value;
     const email = document.getElementById('register-email').value;
-    const password = document.getElementById('register-password').value;
     const role = document.getElementById('register-role').value;
 
-    pendingUser = { name, email, password, role };
+    const user = { name, email, role };
 
-    document.getElementById('verify-email-display').innerText = email;
-    navigateTo('verify');
-    startOtpTimer();
+    localStorage.setItem('currentUser', JSON.stringify(user));
+    alert(`Account created successfully as ${user.name} (${user.role.toUpperCase()})!`);
+    updateDashboardHeaders(user);
+    navigateTo(role);
 }
 
 function handleLogin(event) {
@@ -58,6 +57,7 @@ function handleLogin(event) {
 
     localStorage.setItem('currentUser', JSON.stringify(user));
     alert(`Logged in successfully as ${user.name} (${user.role.toUpperCase()})`);
+    updateDashboardHeaders(user);
     navigateTo(role);
 }
 
@@ -69,61 +69,8 @@ function handleSocialLogin(provider) {
     };
     localStorage.setItem('currentUser', JSON.stringify(user));
     alert(`Signed in with ${provider}!`);
+    updateDashboardHeaders(user);
     navigateTo('customer');
-}
-
-// OTP VERIFICATION LOGIC
-function moveOtpFocus(currentInput, index) {
-    if (currentInput.value.length === 1 && index < 6) {
-        const inputs = document.querySelectorAll('.otp-input');
-        inputs[index].focus();
-    }
-}
-
-function startOtpTimer() {
-    let timeLeft = 30;
-    const timerDisplay = document.getElementById('otp-timer');
-    const resendBtn = document.getElementById('resend-btn');
-    resendBtn.disabled = true;
-
-    clearInterval(otpTimerInterval);
-    otpTimerInterval = setInterval(() => {
-        timeLeft--;
-        timerDisplay.innerText = timeLeft;
-        if (timeLeft <= 0) {
-            clearInterval(otpTimerInterval);
-            resendBtn.disabled = false;
-        }
-    }, 1000);
-}
-
-function resendOTP() {
-    alert('A new 6-digit OTP has been sent to your email.');
-    startOtpTimer();
-}
-
-function handleVerifyOTP(event) {
-    event.preventDefault();
-
-    const inputs = document.querySelectorAll('.otp-input');
-    let otp = '';
-    inputs.forEach(input => otp += input.value);
-
-    if (otp.length < 6) {
-        alert('Please enter a valid 6-digit OTP code.');
-        return;
-    }
-
-    // Save active session
-    if (pendingUser) {
-        localStorage.setItem('currentUser', JSON.stringify(pendingUser));
-        const role = pendingUser.role;
-        pendingUser = null;
-        alert('Email verified successfully!');
-        navigateTo(role);
-    } else {
-        navigateTo('landing');
-    }
 }
 
 // SESSION & SHELL MANAGEMENT
