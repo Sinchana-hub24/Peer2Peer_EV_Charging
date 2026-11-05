@@ -456,3 +456,126 @@ function saveHostSettings(e) {
     e.preventDefault();
     alert("Host operating preferences saved successfully!");
 }
+// ==========================================
+// ADMIN DASHBOARD NAVIGATION
+// ==========================================
+
+function clickAdminSidebar(tab, element) {
+
+    // Get all admin content sections
+    const sections = document.querySelectorAll('.admin-tab-content');
+
+    // Hide all admin sections
+    sections.forEach(section => {
+        section.classList.remove('active');
+    });
+
+    // Show the selected section
+    const selectedSection = document.getElementById('admin-content-' + tab);
+
+    if (selectedSection) {
+        selectedSection.classList.add('active');
+    }
+
+    // Remove active styling from all sidebar links
+    const links = document.querySelectorAll('.admin-side-link');
+
+    links.forEach(link => {
+        link.classList.remove('active');
+    });
+
+    // Highlight the clicked sidebar link
+    element.classList.add('active');
+}
+
+function toggleUserStatus(button) {
+    const row = button.closest('tr');
+    const status = row.querySelector('.admin-status');
+
+    if (status.classList.contains('active-status')) {
+        status.classList.remove('active-status');
+        status.classList.add('suspended-status');
+        status.textContent = 'Suspended';
+
+        button.textContent = 'Activate';
+        button.className = 'btn btn-primary';
+    } else {
+        status.classList.remove('suspended-status');
+        status.classList.add('active-status');
+        status.textContent = 'Active';
+
+        button.textContent = 'Suspend';
+        button.className = 'btn btn-secondary';
+    }
+}
+
+document.getElementById('admin-user-search').addEventListener('input', function () {
+    const searchValue = this.value.toLowerCase();
+    const rows = document.querySelectorAll('#admin-users-list tr');
+
+    rows.forEach(function (row) {
+        const userDetails = row.textContent.toLowerCase();
+
+        if (userDetails.includes(searchValue)) {
+            row.style.display = '';
+        } else {
+            row.style.display = 'none';
+        }
+    });
+});
+
+function approveHost(button) {
+    const row = button.closest('tr');
+    const status = row.querySelector('.admin-status');
+
+    status.textContent = 'Approved';
+    status.classList.remove('suspended-status');
+    status.classList.add('active-status');
+
+    button.parentElement.innerHTML = 'Approved';
+}
+
+function rejectHost(button) {
+    const row = button.closest('tr');
+    const status = row.querySelector('.admin-status');
+
+    status.textContent = 'Rejected';
+    status.classList.remove('suspended-status');
+    status.classList.add('rejected-status');
+
+    button.parentElement.innerHTML = 'Rejected';
+}
+
+function resolveTicket(button) {
+    const row = button.closest('tr');
+    const status = row.querySelector('.admin-status');
+
+    status.textContent = 'Resolved';
+
+    status.classList.remove('suspended-status');
+    status.classList.add('active-status');
+
+    button.parentElement.textContent = 'Completed';
+}
+
+function toggleStationStatus(button) {
+    const row = button.closest('tr');
+    const status = row.querySelector('.admin-status');
+
+    if (status.classList.contains('active-status')) {
+        status.classList.remove('active-status');
+        status.classList.add('suspended-status');
+
+        status.textContent = 'Disabled';
+        button.textContent = 'Enable';
+        button.className = 'btn btn-primary';
+
+    } else {
+        status.classList.remove('suspended-status');
+        status.classList.add('active-status');
+
+        status.textContent = 'Active';
+        button.textContent = 'Disable';
+        button.className = 'btn btn-secondary';
+    }
+}

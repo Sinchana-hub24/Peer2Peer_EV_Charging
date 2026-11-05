@@ -517,13 +517,30 @@
                 <aside class="sidebar admin-sidebar">
                     <div class="sidebar-header"><i class="fa-solid fa-user-shield"></i> Admin Panel</div>
                     <ul class="sidebar-menu">
-                        <li class="active"><i class="fa-solid fa-shield"></i> Overview</li>
-                        <li><i class="fa-solid fa-users"></i> Users Management</li>
-                        <li><i class="fa-solid fa-user-check"></i> Host Approvals</li>
-                        <li><i class="fa-solid fa-charging-station"></i> Station Moderation</li>
-                        <li><i class="fa-solid fa-headset"></i> Support Tickets</li>
-                        <li class="logout-item" onclick="handleLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</li>
-                    </ul>
+    <li class="admin-side-link active" onclick="clickAdminSidebar('overview', this)">
+        <i class="fa-solid fa-shield"></i> Overview
+    </li>
+
+    <li class="admin-side-link" onclick="clickAdminSidebar('users', this)">
+        <i class="fa-solid fa-users"></i> Users Management
+    </li>
+
+    <li class="admin-side-link" onclick="clickAdminSidebar('hosts', this)">
+        <i class="fa-solid fa-user-check"></i> Host Approvals
+    </li>
+
+    <li class="admin-side-link" onclick="clickAdminSidebar('stations', this)">
+        <i class="fa-solid fa-charging-station"></i> Station Moderation
+    </li>
+
+    <li class="admin-side-link" onclick="clickAdminSidebar('tickets', this)">
+        <i class="fa-solid fa-headset"></i> Support Tickets
+    </li>
+
+    <li class="logout-item" onclick="handleLogout()">
+        <i class="fa-solid fa-right-from-bracket"></i> Logout
+    </li>
+</ul>
                 </aside>
 
                 <div class="dashboard-main">
@@ -554,10 +571,344 @@
                         </div>
                     </div>
 
-                    <div class="integration-placeholder">
-                        <h3><i class="fa-solid fa-code"></i> Member 4 Integration Ready</h3>
-                        <p>Member 4 will plug User Moderation tools, Document Approval Workflows, and Support Ticket Management here.</p>
-                    </div>
+                    <div id="admin-dashboard-module">
+
+    <!-- ADMIN OVERVIEW -->
+   <div id="admin-content-overview" class="admin-tab-content active">
+
+        <div class="admin-welcome-card">
+            <div>
+                <span class="badge">ADMIN CONTROL CENTER</span>
+                <h2>Platform Overview</h2>
+                <p>Monitor users, charging stations and platform activities.</p>
+            </div>
+            <i class="fa-solid fa-chart-line"></i>
+        </div>
+
+        <div class="admin-overview-grid">
+
+            <div class="admin-info-card">
+                <i class="fa-solid fa-users"></i>
+                <h3>User Activity</h3>
+                <p>Monitor registered customers and manage user accounts.</p>
+            </div>
+
+            <div class="admin-info-card">
+                <i class="fa-solid fa-charging-station"></i>
+                <h3>Station Activity</h3>
+                <p>Review charging stations submitted by hosts.</p>
+            </div>
+
+            <div class="admin-info-card">
+                <i class="fa-solid fa-file-circle-check"></i>
+                <h3>Pending Reviews</h3>
+                <p>Review host applications and submitted documents.</p>
+            </div>
+
+            <div class="admin-info-card">
+                <i class="fa-solid fa-headset"></i>
+                <h3>Support Center</h3>
+                <p>Monitor and respond to customer complaints.</p>
+            </div>
+
+        </div>
+
+    </div>
+<!-- USERS MANAGEMENT -->
+<!-- HOST APPROVALS -->
+<div id="admin-content-hosts" class="admin-tab-content">
+
+    <div class="admin-section-header">
+        <div>
+            <h2>Host Approvals</h2>
+            <p>Review and approve charging station host applications.</p>
+        </div>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-wrapper">
+
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Host Name</th>
+                        <th>Email</th>
+                        <th>Document Status</th>
+                        <th>Application Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="admin-hosts-list">
+
+                    <tr>
+                        <td>Rahul Sharma</td>
+                        <td>rahul.host@example.com</td>
+                        <td>Submitted</td>
+                        <td>
+                            <span class="admin-status suspended-status">
+                                Pending
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-primary" type="button"
+                                onclick="approveHost(this)">Approve</button>
+
+                            <button class="btn btn-secondary" type="button"
+                                onclick="rejectHost(this)">Reject</button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>Priya Nair</td>
+                        <td>priya.host@example.com</td>
+                        <td>Submitted</td>
+                        <td>
+                            <span class="admin-status suspended-status">
+                                Pending
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-primary" type="button"
+                                onclick="approveHost(this)">Approve</button>
+
+                            <button class="btn btn-secondary" type="button"
+                                onclick="rejectHost(this)">Reject</button>
+                        </td>
+                    </tr>
+
+                </tbody>
+            </table>
+
+        </div>
+    </div>
+</div>
+<!-- SUPPORT TICKETS -->
+<div id="admin-content-tickets" class="admin-tab-content">
+
+    <div class="admin-section-header">
+        <div>
+            <h2>Support Ticket Management</h2>
+            <p>View and manage customer support requests.</p>
+        </div>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-wrapper">
+
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Ticket ID</th>
+                        <th>Customer</th>
+                        <th>Issue</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="admin-tickets-list">
+
+                    <tr>
+                        <td>#T001</td>
+                        <td>Rahul Sharma</td>
+                        <td>Charging station not working</td>
+                        <td>
+                            <span class="admin-status suspended-status">
+                                Open
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-primary"
+                                onclick="resolveTicket(this)">
+                                Resolve
+                            </button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>#T002</td>
+                        <td>Priya Nair</td>
+                        <td>Payment issue</td>
+                        <td>
+                            <span class="admin-status suspended-status">
+                                Open
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-primary"
+                                onclick="resolveTicket(this)">
+                                Resolve
+                            </button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>#T003</td>
+                        <td>Arjun Mehta</td>
+                        <td>Booking cancellation request</td>
+                        <td>
+                            <span class="admin-status active-status">
+                                Resolved
+                            </span>
+                        </td>
+                        <td>Completed</td>
+                    </tr>
+
+                </tbody>
+            </table>
+
+        </div>
+    </div>
+
+</div>
+<!-- STATION MODERATION -->
+<div id="admin-content-stations" class="admin-tab-content">
+
+    <div class="admin-section-header">
+        <div>
+            <h2>Station Moderation</h2>
+            <p>Monitor and manage charging stations listed on the platform.</p>
+        </div>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-wrapper">
+
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Station Name</th>
+                        <th>Host</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="admin-stations-list">
+
+                    <tr>
+                        <td>GreenCharge Hub</td>
+                        <td>Rahul Sharma</td>
+                        <td>Bangalore</td>
+                        <td>
+                            <span class="admin-status active-status">Active</span>
+                        </td>
+                        <td>
+                            <button class="btn btn-secondary"
+                                onclick="toggleStationStatus(this)">Disable</button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>PowerPoint EV</td>
+                        <td>Priya Nair</td>
+                        <td>Mysore</td>
+                        <td>
+                            <span class="admin-status active-status">Active</span>
+                        </td>
+                        <td>
+                            <button class="btn btn-secondary"
+                                onclick="toggleStationStatus(this)">Disable</button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>EcoCharge Point</td>
+                        <td>Arjun Mehta</td>
+                        <td>Chennai</td>
+                        <td>
+                            <span class="admin-status suspended-status">Disabled</span>
+                        </td>
+                        <td>
+                            <button class="btn btn-primary"
+                                onclick="toggleStationStatus(this)">Enable</button>
+                        </td>
+                    </tr>
+
+                </tbody>
+            </table>
+
+        </div>
+    </div>
+
+</div>
+
+</div><div id="admin-content-users" class="admin-tab-content">
+
+    <div class="admin-section-header">
+        <div>
+            <h2>Users Management</h2>
+            <p>View and manage registered platform users.</p>
+        </div>
+    </div>
+
+    <div class="admin-table-card">
+
+        <div class="admin-table-toolbar">
+            <input
+                type="text"
+                id="admin-user-search"
+                placeholder="Search users by name or email..."
+            >
+        </div>
+
+        <div class="admin-table-wrapper">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="admin-users-list">
+
+                    <tr>
+                        <td>Rahul Sharma</td>
+                        <td>rahul@example.com</td>
+                        <td>Customer</td>
+                        <td><span class="admin-status active-status">Active</span></td>
+                        <td>
+                            <button class="btn btn-secondary" type="button"
+                                onclick="toggleUserStatus(this)">Suspend</button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>Priya Nair</td>
+                        <td>priya@example.com</td>
+                        <td>Host</td>
+                        <td><span class="admin-status active-status">Active</span></td>
+                        <td>
+                            <button class="btn btn-secondary" type="button"
+                                onclick="toggleUserStatus(this)">Suspend</button>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td>Arjun Mehta</td>
+                        <td>arjun@example.com</td>
+                        <td>Customer</td>
+                        <td><span class="admin-status suspended-status">Suspended</span></td>
+                        <td>
+                            <button class="btn btn-primary" type="button"
+                                onclick="toggleUserStatus(this)">Activate</button>
+                        </td>
+                    </tr>
+
+                </tbody>
+            </table>
+        </div>
+
+    </div>
+
+</div>
+</div>
                 </div>
             </div>
         </section>
