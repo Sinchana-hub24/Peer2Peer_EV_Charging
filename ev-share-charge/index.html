@@ -344,16 +344,17 @@
         </section>
 
         <!-- HOST DASHBOARD SHELL -->
+         <!-- HOST DASHBOARD SHELL (MEMBER 3 IMPLEMENTATION) -->
         <section id="view-host" class="page-view">
             <div class="dashboard-layout">
                 <aside class="sidebar host-sidebar">
                     <div class="sidebar-header"><i class="fa-solid fa-charging-station"></i> Host Manager</div>
                     <ul class="sidebar-menu">
-                        <li class="active"><i class="fa-solid fa-chart-pie"></i> Dashboard</li>
-                        <li><i class="fa-solid fa-plug"></i> My Stations</li>
-                        <li><i class="fa-solid fa-inbox"></i> Booking Requests</li>
-                        <li><i class="fa-solid fa-indian-rupee-sign"></i> Revenue</li>
-                        <li><i class="fa-solid fa-gear"></i> Settings</li>
+                        <li class="host-side-link active" onclick="clickHostSidebar('home', this)"><i class="fa-solid fa-chart-pie"></i> Dashboard</li>
+                        <li class="host-side-link" onclick="clickHostSidebar('stations', this)"><i class="fa-solid fa-plug"></i> My Stations</li>
+                        <li class="host-side-link" onclick="clickHostSidebar('requests', this)"><i class="fa-solid fa-inbox"></i> Booking Requests</li>
+                        <li class="host-side-link" onclick="clickHostSidebar('revenue', this)"><i class="fa-solid fa-indian-rupee-sign"></i> Revenue</li>
+                        <li class="host-side-link" onclick="clickHostSidebar('settings', this)"><i class="fa-solid fa-gear"></i> Settings</li>
                         <li class="logout-item" onclick="handleLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</li>
                     </ul>
                 </aside>
@@ -370,15 +371,15 @@
                     <div class="stats-grid">
                         <div class="stat-card highlight">
                             <span class="stat-label">Total Revenue</span>
-                            <span class="stat-value">₹6,000</span>
+                            <span class="stat-value" id="host-stat-revenue">₹6,000</span>
                         </div>
                         <div class="stat-card">
                             <span class="stat-label">Active Stations</span>
-                            <span class="stat-value">3</span>
+                            <span class="stat-value" id="host-stat-stations">3</span>
                         </div>
                         <div class="stat-card">
                             <span class="stat-label">Total Bookings</span>
-                            <span class="stat-value">21</span>
+                            <span class="stat-value" id="host-stat-bookings">21</span>
                         </div>
                         <div class="stat-card">
                             <span class="stat-label">Rating</span>
@@ -386,14 +387,130 @@
                         </div>
                     </div>
 
-                    <div class="integration-placeholder">
-                        <h3><i class="fa-solid fa-code"></i> Member 3 Integration Ready</h3>
-                        <p>Member 3 will plug Add Station Form, My Stations list, and Payout Request panel here.</p>
+                    <!-- HOST MODULE CONTENT PANES -->
+                    <div id="host-dashboard-module">
+
+                        <!-- TAB 1: DASHBOARD OVERVIEW -->
+                        <div id="host-content-home" class="host-tab-content" style="display: block;">
+                            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+                                <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem;">
+                                    <h4 style="margin-bottom: 1rem; color: var(--text-dark);"><i class="fa-solid fa-bolt"></i> Live Port Status</h4>
+                                    <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                        <div style="background: #0B0F17; padding: 1rem; border-radius: 8px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+                                            <div>
+                                                <strong>⚡ Green Energy Hub (Port 1)</strong>
+                                                <p style="font-size: 0.85rem; color: var(--text-muted);">Charging: Tata Nexon EV (22 kW)</p>
+                                            </div>
+                                            <span style="background: rgba(34, 197, 94, 0.2); color: #4ADE80; padding: 0.25rem 0.75rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600;">Active</span>
+                                        </div>
+                                        <div style="background: #0B0F17; padding: 1rem; border-radius: 8px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+                                            <div>
+                                                <strong>🔋 Metro EV FastGrid (Port 2)</strong>
+                                                <p style="font-size: 0.85rem; color: var(--text-muted);">Available for Instant Booking</p>
+                                            </div>
+                                            <span style="background: rgba(168, 85, 247, 0.2); color: var(--primary); padding: 0.25rem 0.75rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600;">Ready</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+                                    <h4 style="color: var(--text-dark);">Quick Actions</h4>
+                                    <button class="btn btn-primary" type="button" onclick="clickHostSidebar('stations', document.querySelectorAll('.host-sidebar .sidebar-menu li')[1])"><i class="fa-solid fa-plus"></i> Add New Station</button>
+                                    <button class="btn btn-outline" type="button" onclick="clickHostSidebar('requests', document.querySelectorAll('.host-sidebar .sidebar-menu li')[2])"><i class="fa-solid fa-bell"></i> Check Requests</button>
+                                    <button class="btn btn-secondary" type="button" onclick="clickHostSidebar('revenue', document.querySelectorAll('.host-sidebar .sidebar-menu li')[3])"><i class="fa-solid fa-wallet"></i> Request Payout</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 2: MY STATIONS & ADD STATION FORM -->
+                        <div id="host-content-stations" class="host-tab-content" style="display: none;">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+                                <!-- ADD STATION FORM -->
+                                <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem;">
+                                    <h3 style="margin-bottom: 1rem; color: var(--primary);"><i class="fa-solid fa-plus-circle"></i> Add New Station</h3>
+                                    <form onsubmit="handleHostAddStation(event)">
+                                        <div class="form-group">
+                                            <label>Station Name</label>
+                                            <input type="text" id="host-station-name" placeholder="e.g. Green Hub Charger 2" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Address / Location</label>
+                                            <input type="text" id="host-station-address" placeholder="e.g. MG Road, Bengaluru" required>
+                                        </div>
+                                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                                            <div class="form-group">
+                                                <label>Price (₹/kWh)</label>
+                                                <input type="number" id="host-station-price" placeholder="15" required>
+                                            </div>
+                                            <div class="form-group">
+                                                <label>Power Output</label>
+                                                <select id="host-station-power" required>
+                                                    <option value="Fast (22 kW)">Fast (22 kW)</option>
+                                                    <option value="Fast (50 kW)">Fast (50 kW)</option>
+                                                    <option value="Slow (7 kW)">Slow (7 kW)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <button type="submit" class="btn btn-primary btn-full" style="margin-top: 0.5rem;">Publish Station</button>
+                                    </form>
+                                </div>
+
+                                <!-- LIST OF HOST STATIONS -->
+                                <div>
+                                    <h3 style="margin-bottom: 1rem; color: var(--text-dark);">Your Listed Stations</h3>
+                                    <div id="host-stations-list" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: BOOKING REQUESTS -->
+                        <div id="host-content-requests" class="host-tab-content" style="display: none;">
+                            <h3 style="margin-bottom: 1rem; color: var(--text-dark);">Incoming Customer Requests</h3>
+                            <div id="host-requests-list" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+                        </div>
+
+                        <!-- TAB 4: REVENUE & PAYOUTS -->
+                        <div id="host-content-revenue" class="host-tab-content" style="display: none;">
+                            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; max-width: 500px;">
+                                <h3 style="margin-bottom: 0.5rem;">Total Earnings Balance</h3>
+                                <div style="font-size: 2.5rem; font-weight: 800; color: var(--primary); margin-bottom: 1.5rem;" id="host-payout-balance">₹6,000</div>
+                                <div class="form-group">
+                                    <label>UPI ID for Withdrawal</label>
+                                    <input type="text" id="host-upi-id" placeholder="host@upi" value="hostname@upi">
+                                </div>
+                                <div class="form-group">
+                                    <label>Amount to Withdraw (₹)</label>
+                                    <input type="number" id="host-withdraw-amount" value="6000">
+                                </div>
+                                <button class="btn btn-primary" type="button" onclick="handleHostWithdrawal()">Withdraw to Bank Account</button>
+                            </div>
+                        </div>
+
+                        <!-- TAB 5: HOST SETTINGS -->
+                        <div id="host-content-settings" class="host-tab-content" style="display: none;">
+                            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; max-width: 500px;">
+                                <h3 style="margin-bottom: 1.5rem;">Host Profile & Preferences</h3>
+                                <form onsubmit="saveHostSettings(event)">
+                                    <div class="form-group">
+                                        <label>Operating Hours</label>
+                                        <input type="text" id="host-operating-hours" value="24/7 Open">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Auto-Accept Requests</label>
+                                        <select id="host-auto-accept">
+                                            <option value="enabled">Enabled</option>
+                                            <option value="disabled">Disabled (Manual Review)</option>
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                                </form>
+                            </div>
+                        </div>
+
                     </div>
                 </div>
             </div>
         </section>
-
+        
         <!-- ADMIN DASHBOARD SHELL -->
         <section id="view-admin" class="page-view">
             <div class="dashboard-layout">

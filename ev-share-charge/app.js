@@ -276,3 +276,183 @@ function saveCustomerProfile(e) {
     e.preventDefault();
     alert('Vehicle & Profile information saved successfully!');
 }
+// ==========================================
+// MEMBER 3: HOST DASHBOARD CONTROLLER
+// ==========================================
+
+let hostStations = [
+    { id: 101, name: "⚡ Green Hub Charger 1", address: "Indiranagar, Bengaluru", price: 15, power: "Fast (22 kW)", status: "Active" },
+    { id: 102, name: "🔋 Metro FastGrid Port", address: "MG Road, Bengaluru", price: 12, power: "Fast (50 kW)", status: "Active" },
+    { id: 103, name: "🌱 Residential 7kW Charger", address: "Koramangala, Bengaluru", price: 10, power: "Slow (7 kW)", status: "Offline" }
+];
+
+let hostRequests = [
+    { id: "REQ-501", user: "Rahul Sharma", vehicle: "Tata Nexon EV", station: "⚡ Green Hub Charger 1", slot: "Today, 5:30 PM", status: "Pending" },
+    { id: "REQ-502", user: "Priya Nair", vehicle: "MG ZS EV", station: "🔋 Metro FastGrid Port", slot: "Tomorrow, 11:00 AM", status: "Pending" }
+];
+
+let hostStats = {
+    revenue: 6000,
+    bookings: 21
+};
+
+// TAB SWITCHING LOGIC FOR HOST DASHBOARD
+function clickHostSidebar(tabName, element) {
+    const links = document.querySelectorAll('.host-side-link');
+    links.forEach(link => link.classList.remove('active'));
+    if (element) element.classList.add('active');
+
+    const contents = document.querySelectorAll('.host-tab-content');
+    contents.forEach(c => c.style.display = 'none');
+
+    const targetContent = document.getElementById(`host-content-${tabName}`);
+    if (targetContent) targetContent.style.display = 'block';
+
+    if (tabName === 'stations') renderHostStations();
+    if (tabName === 'requests') renderHostRequests();
+}
+
+// RENDER HOST STATIONS LIST
+function renderHostStations() {
+    const container = document.getElementById('host-stations-list');
+    if (!container) return;
+
+    container.innerHTML = hostStations.map(st => `
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h4 style="color: var(--text-dark); margin-bottom: 0.2rem;">${st.name}</h4>
+                <p style="font-size: 0.85rem; color: var(--text-muted);">${st.address} • ${st.power}</p>
+                <span style="font-weight: 700; color: var(--primary); font-size: 0.9rem;">₹${st.price}/kWh</span>
+            </div>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <span style="background: ${st.status === 'Active' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)'}; color: ${st.status === 'Active' ? '#4ADE80' : '#EF4444'}; padding: 0.25rem 0.6rem; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">${st.status}</span>
+                <button class="btn btn-outline" type="button" style="padding: 0.3rem 0.6rem; font-size: 0.75rem;" onclick="toggleStationStatus(${st.id})">Toggle Status</button>
+                <button class="btn btn-outline" type="button" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; color: #EF4444; border-color: #EF4444;" onclick="deleteHostStation(${st.id})">Delete</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+// ADD NEW STATION FORM HANDLER
+function handleHostAddStation(e) {
+    e.preventDefault();
+
+    const name = document.getElementById('host-station-name').value;
+    const address = document.getElementById('host-station-address').value;
+    const price = parseFloat(document.getElementById('host-station-price').value);
+    const power = document.getElementById('host-station-power').value;
+
+    const newStation = {
+        id: Date.now(),
+        name: name,
+        address: address,
+        price: price,
+        power: power,
+        status: "Active"
+    };
+
+    hostStations.push(newStation);
+    alert(`Station "${name}" successfully listed!`);
+
+    // Reset Form
+    e.target.reset();
+
+    // Update UI & Stats
+    renderHostStations();
+    const statStationsEl = document.getElementById('host-stat-stations');
+    if (statStationsEl) statStationsEl.innerText = hostStations.length;
+}
+
+function toggleStationStatus(stationId) {
+    const st = hostStations.find(s => s.id === stationId);
+    if (st) {
+        st.status = st.status === 'Active' ? 'Offline' : 'Active';
+        renderHostStations();
+    }
+}
+
+function deleteHostStation(stationId) {
+    if (confirm("Are you sure you want to remove this station from listing?")) {
+        hostStations = hostStations.filter(s => s.id !== stationId);
+        renderHostStations();
+        const statStationsEl = document.getElementById('host-stat-stations');
+        if (statStationsEl) statStationsEl.innerText = hostStations.length;
+    }
+}
+
+// RENDER INCOMING BOOKING REQUESTS
+function renderHostRequests() {
+    const container = document.getElementById('host-requests-list');
+    if (!container) return;
+
+    if (hostRequests.length === 0) {
+        container.innerHTML = `<p style="color: var(--text-muted);">No pending requests at the moment.</p>`;
+        return;
+    }
+
+    container.innerHTML = hostRequests.map(req => `
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h4 style="color: var(--text-dark);">${req.user} (${req.vehicle})</h4>
+                <p style="font-size: 0.85rem; color: var(--text-muted);">Requested: ${req.station} • ${req.slot}</p>
+            </div>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                ${req.status === 'Pending' ? `
+                    <button class="btn btn-primary" type="button" style="padding: 0.35rem 0.8rem; font-size: 0.8rem;" onclick="respondToRequest('${req.id}', 'Accepted')">Accept</button>
+                    <button class="btn btn-outline" type="button" style="padding: 0.35rem 0.8rem; font-size: 0.8rem;" onclick="respondToRequest('${req.id}', 'Rejected')">Reject</button>
+                ` : `
+                    <span style="background: rgba(168, 85, 247, 0.15); color: var(--primary); padding: 0.25rem 0.75rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600;">${req.status}</span>
+                `}
+            </div>
+        </div>
+    `).join('');
+}
+
+function respondToRequest(reqId, action) {
+    const req = hostRequests.find(r => r.id === reqId);
+    if (req) {
+        req.status = action;
+        if (action === 'Accepted') {
+            hostStats.bookings += 1;
+            hostStats.revenue += 350;
+            updateHostStatsDisplay();
+        }
+        alert(`Request ${action.toLowerCase()} for ${req.user}!`);
+        renderHostRequests();
+    }
+}
+
+function updateHostStatsDisplay() {
+    const revEl = document.getElementById('host-stat-revenue');
+    const bookEl = document.getElementById('host-stat-bookings');
+    const balEl = document.getElementById('host-payout-balance');
+
+    if (revEl) revEl.innerText = `₹${hostStats.revenue.toLocaleString()}`;
+    if (bookEl) bookEl.innerText = hostStats.bookings;
+    if (balEl) balEl.innerText = `₹${hostStats.revenue.toLocaleString()}`;
+}
+
+// WITHDRAWAL & SETTINGS HANDLERS
+function handleHostWithdrawal() {
+    const upi = document.getElementById('host-upi-id').value;
+    const amount = document.getElementById('host-withdraw-amount').value;
+
+    if (!upi || !amount) {
+        alert("Please provide valid UPI ID and withdrawal amount.");
+        return;
+    }
+
+    if (amount > hostStats.revenue) {
+        alert("Insufficient balance!");
+        return;
+    }
+
+    hostStats.revenue -= parseFloat(amount);
+    updateHostStatsDisplay();
+    alert(`Payout request of ₹${amount} sent to ${upi} successfully!`);
+}
+
+function saveHostSettings(e) {
+    e.preventDefault();
+    alert("Host operating preferences saved successfully!");
+}
