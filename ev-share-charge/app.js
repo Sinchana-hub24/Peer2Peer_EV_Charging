@@ -1,6 +1,3 @@
-// STATE MANAGEMENT & AUTH SERVICE
-let pendingUser = null;
-
 // ROUTING & NAVIGATION
 function navigateTo(viewId) {
     const views = document.querySelectorAll('.page-view');
@@ -13,23 +10,43 @@ function navigateTo(viewId) {
     }
 }
 
-// ROLE SELECTION IN REGISTRATION
-function setRegisterRole(role) {
-    document.getElementById('register-role').value = role;
+// ROLE SELECTION IN LOGIN
+function setLoginRole(role) {
+    const roleInput = document.getElementById('login-role');
+    if (roleInput) roleInput.value = role;
 
-    const tabs = document.querySelectorAll('.role-tab');
+    const tabs = document.querySelectorAll('#view-login .role-tab');
     tabs.forEach(tab => tab.classList.remove('active'));
 
-    document.getElementById(`tab-${role}`).classList.add('active');
+    const activeTab = document.getElementById(`login-tab-${role}`);
+    if (activeTab) activeTab.classList.add('active');
 }
 
-// FORM HANDLERS (Direct registration without OTP)
+// ROLE SELECTION IN REGISTRATION
+function setRegisterRole(role) {
+    const roleInput = document.getElementById('register-role');
+    if (roleInput) roleInput.value = role;
+
+    const tabs = document.querySelectorAll('#view-register .role-tab');
+    tabs.forEach(tab => tab.classList.remove('active'));
+
+    const activeTab = document.getElementById(`tab-${role}`);
+    if (activeTab) activeTab.classList.add('active');
+}
+
+// FORM HANDLERS
 function handleRegister(event) {
     event.preventDefault();
 
-    const name = document.getElementById('register-name').value;
-    const email = document.getElementById('register-email').value;
-    const role = document.getElementById('register-role').value;
+    const nameInput = document.getElementById('register-name');
+    const emailInput = document.getElementById('register-email');
+    const roleInput = document.getElementById('register-role');
+
+    if (!nameInput || !emailInput || !roleInput) return;
+
+    const name = nameInput.value;
+    const email = emailInput.value;
+    const role = roleInput.value;
 
     const user = { name, email, role };
 
@@ -42,23 +59,27 @@ function handleRegister(event) {
 function handleLogin(event) {
     event.preventDefault();
 
-    const email = document.getElementById('login-email').value;
+    const emailInput = document.getElementById('login-email');
+    const roleInput = document.getElementById('login-role');
 
-    // Default demo user fallback based on email pattern or customer default
-    let role = 'customer';
-    if (email.includes('host')) role = 'host';
-    if (email.includes('admin')) role = 'admin';
+    if (!emailInput) return;
+
+    const email = emailInput.value;
+    let selectedRole = roleInput ? roleInput.value : 'customer';
+
+    if (email.toLowerCase().includes('host')) selectedRole = 'host';
+    if (email.toLowerCase().includes('admin')) selectedRole = 'admin';
 
     const user = {
         name: email.split('@')[0].toUpperCase(),
         email: email,
-        role: role
+    role: selectedRole
     };
 
     localStorage.setItem('currentUser', JSON.stringify(user));
     alert(`Logged in successfully as ${user.name} (${user.role.toUpperCase()})`);
     updateDashboardHeaders(user);
-    navigateTo(role);
+    navigateTo(selectedRole);
 }
 
 function handleSocialLogin(provider) {
@@ -101,19 +122,18 @@ function handleLogout() {
 // AI CHATBOT INTERACTIVE LOGIC
 function toggleAiChat() {
     const chatBox = document.getElementById('ai-chat-box');
-    chatBox.classList.toggle('open');
+    if (chatBox) chatBox.classList.toggle('open');
 }
 
 function sendAiPrompt(optionText) {
     const chatMessages = document.getElementById('ai-chat-messages');
+    if (!chatMessages) return;
 
-    // Render User Selection
     const userMsg = document.createElement('div');
     userMsg.className = 'chat-bubble user';
     userMsg.innerText = optionText;
     chatMessages.appendChild(userMsg);
 
-    // Generate Automated AI Answer
     setTimeout(() => {
         const aiMsg = document.createElement('div');
         aiMsg.className = 'chat-bubble ai';
@@ -135,5 +155,4 @@ function sendAiPrompt(optionText) {
     }, 400);
 }
 
-// Initial Session Check on Load
 document.addEventListener('DOMContentLoaded', checkActiveUserSession);

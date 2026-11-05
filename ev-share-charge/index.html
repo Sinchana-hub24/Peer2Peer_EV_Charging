@@ -22,8 +22,8 @@
                 <a href="#features" class="nav-link">Features</a>
                 <a href="#chargers" class="nav-link">Find Chargers</a>
                 <a href="#faq" class="nav-link">FAQ</a>
-                <button class="btn btn-outline" onclick="navigateTo('login')">Sign In</button>
-                <button class="btn btn-primary" onclick="navigateTo('register')">Create an Account</button>
+                <button class="btn btn-outline" type="button" onclick="navigateTo('login')">Sign In</button>
+                <button class="btn btn-primary" type="button" onclick="navigateTo('register')">Create an Account</button>
             </div>
         </div>
     </nav>
@@ -45,8 +45,8 @@
                             <i class="fa-solid fa-location-dot"></i>
                             <input type="text" placeholder="Enter city or pin code..." id="hero-search-input">
                         </div>
-                        <button class="btn btn-primary" onclick="navigateTo('register')">Find Charger</button>
-                        <button class="btn btn-secondary" onclick="navigateTo('register')">Create an Account</button>
+                        <button class="btn btn-primary" type="button" onclick="navigateTo('register')">Find Charger</button>
+                        <button class="btn btn-secondary" type="button" onclick="navigateTo('register')">Create an Account</button>
                     </div>
                 </div>
             </div>
@@ -116,7 +116,21 @@
                     <h2>Welcome Back</h2>
                     <p class="auth-subtitle">Sign in to your EV Share Charge account</p>
 
+                    <div class="role-selector">
+                        <button class="role-tab active" id="login-tab-customer" type="button" onclick="setLoginRole('customer')">
+                            <i class="fa-solid fa-car"></i> Customer
+                        </button>
+                        <button class="role-tab" id="login-tab-host" type="button" onclick="setLoginRole('host')">
+                            <i class="fa-solid fa-charging-station"></i> Host
+                        </button>
+                        <button class="role-tab" id="login-tab-admin" type="button" onclick="setLoginRole('admin')">
+                            <i class="fa-solid fa-user-shield"></i> Admin
+                        </button>
+                    </div>
+
                     <form id="login-form" onsubmit="handleLogin(event)">
+                        <input type="hidden" id="login-role" value="customer">
+
                         <div class="form-group">
                             <label for="login-email">Email Address</label>
                             <input type="email" id="login-email" placeholder="john@example.com" required>
@@ -132,7 +146,7 @@
 
                     <div class="divider"><span>OR</span></div>
 
-                    <button class="btn btn-outline btn-full social-btn" onclick="handleSocialLogin('Google')">
+                    <button class="btn btn-outline btn-full social-btn" type="button" onclick="handleSocialLogin('Google')">
                         <i class="fa-brands fa-google"></i> Continue with Google
                     </button>
 
@@ -150,15 +164,14 @@
                     <h2>Create Account</h2>
                     <p class="auth-subtitle">Select your role to get started</p>
 
-                    <!-- ROLE SELECTION TABS -->
                     <div class="role-selector">
-                        <button class="role-tab active" id="tab-customer" onclick="setRegisterRole('customer')">
+                        <button class="role-tab active" id="tab-customer" type="button" onclick="setRegisterRole('customer')">
                             <i class="fa-solid fa-car"></i> Customer
                         </button>
-                        <button class="role-tab" id="tab-host" onclick="setRegisterRole('host')">
+                        <button class="role-tab" id="tab-host" type="button" onclick="setRegisterRole('host')">
                             <i class="fa-solid fa-charging-station"></i> Host
                         </button>
-                        <button class="role-tab" id="tab-admin" onclick="setRegisterRole('admin')">
+                        <button class="role-tab" id="tab-admin" type="button" onclick="setRegisterRole('admin')">
                             <i class="fa-solid fa-user-shield"></i> Admin
                         </button>
                     </div>
@@ -191,7 +204,7 @@
             </div>
         </section>
 
-        <!-- CUSTOMER DASHBOARD SHELL (For Member 2) -->
+        <!-- CUSTOMER DASHBOARD SHELL -->
         <section id="view-customer" class="page-view">
             <div class="dashboard-layout">
                 <aside class="sidebar">
@@ -212,7 +225,7 @@
                             <h2 id="customer-greeting">Hello, Driver</h2>
                             <p class="text-muted">Welcome to your charging dashboard</p>
                         </div>
-                        <button class="btn btn-outline" onclick="navigateTo('landing')">Back to Home</button>
+                        <button class="btn btn-outline" type="button" onclick="navigateTo('landing')">Back to Home</button>
                     </header>
 
                     <div class="stats-grid">
@@ -238,7 +251,7 @@
             </div>
         </section>
 
-        <!-- HOST DASHBOARD SHELL (For Member 3) -->
+        <!-- HOST DASHBOARD SHELL -->
         <section id="view-host" class="page-view">
             <div class="dashboard-layout">
                 <aside class="sidebar host-sidebar">
@@ -257,4 +270,130 @@
                     <header class="dash-header">
                         <div>
                             <h2 id="host-greeting">Hello, Host</h2>
-                            <p class="text-muted">Manage
+                            <p class="text-muted">Manage your EV charging ports and earnings</p>
+                        </div>
+                        <button class="btn btn-outline" type="button" onclick="navigateTo('landing')">Back to Home</button>
+                    </header>
+
+                    <div class="stats-grid">
+                        <div class="stat-card highlight">
+                            <span class="stat-label">Total Revenue</span>
+                            <span class="stat-value">₹6,000</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">Active Stations</span>
+                            <span class="stat-value">3</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">Total Bookings</span>
+                            <span class="stat-value">21</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">Rating</span>
+                            <span class="stat-value">⭐ 4.8</span>
+                        </div>
+                    </div>
+
+                    <div class="integration-placeholder">
+                        <h3><i class="fa-solid fa-code"></i> Member 3 Integration Ready</h3>
+                        <p>Member 3 will plug Add Station Form, My Stations list, and Payout Request panel here.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ADMIN DASHBOARD SHELL -->
+        <section id="view-admin" class="page-view">
+            <div class="dashboard-layout">
+                <aside class="sidebar admin-sidebar">
+                    <div class="sidebar-header"><i class="fa-solid fa-user-shield"></i> Admin Panel</div>
+                    <ul class="sidebar-menu">
+                        <li class="active"><i class="fa-solid fa-shield"></i> Overview</li>
+                        <li><i class="fa-solid fa-users"></i> Users Management</li>
+                        <li><i class="fa-solid fa-user-check"></i> Host Approvals</li>
+                        <li><i class="fa-solid fa-charging-station"></i> Station Moderation</li>
+                        <li><i class="fa-solid fa-headset"></i> Support Tickets</li>
+                        <li class="logout-item" onclick="handleLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</li>
+                    </ul>
+                </aside>
+
+                <div class="dashboard-main">
+                    <header class="dash-header">
+                        <div>
+                            <h2 id="admin-greeting">Admin Console</h2>
+                            <p class="text-muted">System metrics and platform moderation</p>
+                        </div>
+                        <button class="btn btn-outline" type="button" onclick="navigateTo('landing')">Back to Home</button>
+                    </header>
+
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <span class="stat-label">Total Users</span>
+                            <span class="stat-value">1,240</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">Total Hosts</span>
+                            <span class="stat-value">85</span>
+                        </div>
+                        <div class="stat-card highlight">
+                            <span class="stat-label">Platform Volume</span>
+                            <span class="stat-value">₹1.2L</span>
+                        </div>
+                        <div class="stat-card warning">
+                            <span class="stat-label">Pending Approvals</span>
+                            <span class="stat-value">5</span>
+                        </div>
+                    </div>
+
+                    <div class="integration-placeholder">
+                        <h3><i class="fa-solid fa-code"></i> Member 4 Integration Ready</h3>
+                        <p>Member 4 will plug User Moderation tools, Document Approval Workflows, and Support Ticket Management here.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+        <div class="footer-container">
+            <p>© 2026 EV SHARE CHARGE. All rights reserved.</p>
+            <div class="footer-links">
+                <a href="#">Privacy Policy</a>
+                <a href="#">Terms of Service</a>
+                <a href="#">Contact Support</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- FLOATING AI ASSISTANT WIDGET -->
+    <div id="ai-widget-container">
+        <button class="ai-fab" type="button" onclick="toggleAiChat()">
+            <i class="fa-solid fa-robot"></i> AI Help
+        </button>
+
+        <div class="ai-chat-box" id="ai-chat-box">
+            <div class="ai-chat-header">
+                <span><i class="fa-solid fa-robot"></i> EV AI Assistant</span>
+                <button class="ai-close-btn" type="button" onclick="toggleAiChat()">✕</button>
+            </div>
+            <div class="ai-chat-body" id="ai-chat-messages">
+                <div class="chat-bubble ai">
+                    Hello! How can I assist your EV charging today? Select an option below:
+                </div>
+            </div>
+            <div class="ai-prompt-options">
+                <button class="ai-prompt-btn" type="button" onclick="sendAiPrompt('1. Find Charger')">1. Find Charger</button>
+                <button class="ai-prompt-btn" type="button" onclick="sendAiPrompt('2. Cheapest Charger')">2. Cheapest Charger</button>
+                <button class="ai-prompt-btn" type="button" onclick="sendAiPrompt('3. Fastest Charger')">3. Fastest Charger</button>
+                <button class="ai-prompt-btn" type="button" onclick="sendAiPrompt('4. Estimate Cost')">4. Estimate Cost</button>
+                <button class="ai-prompt-btn" type="button" onclick="sendAiPrompt('5. Create Complaint')">5. Create Complaint</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
