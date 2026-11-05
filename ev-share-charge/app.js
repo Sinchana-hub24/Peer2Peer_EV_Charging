@@ -73,7 +73,7 @@ function handleLogin(event) {
     const user = {
         name: email.split('@')[0].toUpperCase(),
         email: email,
-    role: selectedRole
+        role: selectedRole
     };
 
     localStorage.setItem('currentUser', JSON.stringify(user));
@@ -157,6 +157,10 @@ function sendAiPrompt(optionText) {
 
 document.addEventListener('DOMContentLoaded', checkActiveUserSession);
 
+// ==========================================
+// MEMBER 2: CUSTOMER DASHBOARD CONTROLLER
+// ==========================================
+
 const mockStations = [
     { id: 1, name: "⚡ Green Energy Hub", price: 15, power: "Fast (22 kW)", distance: "0.8 km", rating: "4.9" },
     { id: 2, name: "🔋 Metro EV FastGrid", price: 12, power: "Fast (50 kW)", distance: "1.5 km", rating: "4.7" },
@@ -172,13 +176,17 @@ let activeSelectedStation = null;
 function clickCustomerSidebar(tabName, element) {
     const links = document.querySelectorAll('.cust-side-link');
     links.forEach(link => link.classList.remove('active'));
-    if (element) element.classList.add('active');
+    if (element) {
+        element.classList.add('active');
+    }
 
     const contents = document.querySelectorAll('.cust-tab-content');
     contents.forEach(c => c.style.display = 'none');
 
     const targetContent = document.getElementById(`cust-content-${tabName}`);
-    if (targetContent) targetContent.style.display = 'block';
+    if (targetContent) {
+        targetContent.style.display = 'block';
+    }
 
     if (tabName === 'chargers') renderStationsList(mockStations);
     if (tabName === 'bookings') renderCustomerBookings();
