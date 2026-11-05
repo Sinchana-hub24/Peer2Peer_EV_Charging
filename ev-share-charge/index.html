@@ -244,8 +244,115 @@
                     </div>
 
                     <div class="integration-placeholder">
-                        <h3><i class="fa-solid fa-code"></i> Member 2 Integration Ready</h3>
-                        <p>Member 2 will plug the Map Component, Chargers Search Filter, and Station Details Modal here.</p>
+                        <!-- MEMBER 2: CUSTOMER DASHBOARD INTEGRATION -->
+                        <div id="customer-dashboard-module">
+
+                             <!-- SUB-NAVIGATION TABS FOR CUSTOMER PORTAL -->
+                            <div class="cust-nav-tabs" style="display: flex; gap: 1rem; border-bottom: 1px solid var(--border); margin-bottom: 1.5rem;">
+                            <button class="cust-tab-btn active" type="button" onclick="switchCustomerTab('home')" style="padding: 0.75rem 1.25rem; background: transparent; border: none; border-bottom: 2px solid var(--primary); color: var(--primary); font-weight: 600; cursor: pointer;"><i class="fa-solid fa-chart-line"></i> Dashboard</button>
+                            <button class="cust-tab-btn" type="button" onclick="switchCustomerTab('chargers')" style="padding: 0.75rem 1.25rem; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 600; cursor: pointer;"><i class="fa-solid fa-charging-station"></i> Nearby Chargers</button>
+                            <button class="cust-tab-btn" type="button" onclick="switchCustomerTab('bookings')" style="padding: 0.75rem 1.25rem; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 600; cursor: pointer;"><i class="fa-solid fa-calendar-check"></i> Bookings</button>
+                            <button class="cust-tab-btn" type="button" onclick="switchCustomerTab('payments')" style="padding: 0.75rem 1.25rem; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 600; cursor: pointer;"><i class="fa-solid fa-wallet"></i> Payments</button>
+                            <button class="cust-tab-btn" type="button" onclick="switchCustomerTab('profile')" style="padding: 0.75rem 1.25rem; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 600; cursor: pointer;"><i class="fa-solid fa-user"></i> Profile</button>
+                        </div>
+                    </div>  
+
+    <!-- TAB 1: DASHBOARD HOME & MAP OVERVIEW -->
+    <div id="cust-content-home" class="cust-tab-content" style="display: block;">
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; height: 380px; position: relative; overflow: hidden;">
+                <h4 style="margin-bottom: 1rem; color: var(--text-dark);"><i class="fa-solid fa-map"></i> Live Station Radar</h4>
+                <div style="width: 100%; height: 300px; background: radial-gradient(circle at center, #1F2937 0%, #05070A 80%); border-radius: 8px; position: relative; display: flex; align-items: center; justify-content: center;">
+                    <div style="position: absolute; color: var(--primary); font-size: 1.2rem; top: 40%; left: 30%; cursor: pointer;" onclick="openBookingModal(1)" title="Green Energy Hub">⚡</div>
+                    <div style="position: absolute; color: var(--primary); font-size: 1.2rem; top: 60%; left: 70%; cursor: pointer;" onclick="openBookingModal(2)" title="Metro EV FastGrid">⚡</div>
+                    <span style="color: var(--text-muted); font-size: 0.85rem; position: absolute; bottom: 10px;">Click map pins to select charger</span>
+                </div>
+            </div>
+            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+                <h4 style="color: var(--text-dark);">Quick Actions</h4>
+                <button class="btn btn-primary" type="button" onclick="switchCustomerTab('chargers')"><i class="fa-solid fa-magnifying-glass"></i> Find Nearby Chargers</button>
+                <button class="btn btn-outline" type="button" onclick="switchCustomerTab('bookings')"><i class="fa-solid fa-clock-rotate-left"></i> View Active Bookings</button>
+                <div style="margin-top: auto; background: #0B0F17; padding: 1rem; border-radius: 8px; border: 1px solid var(--border);">
+                    <span style="font-size: 0.8rem; color: var(--text-muted);">Active EV Connected</span>
+                    <p style="font-weight: 700; color: var(--primary); margin-top: 0.2rem;">Tata Nexon EV (CCS2)</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: NEARBY CHARGERS & FILTERS -->
+    <div id="cust-content-chargers" class="cust-tab-content" style="display: none;">
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: 1.5rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <label style="font-size: 0.85rem; color: var(--text-muted);">Type:</label>
+                <select id="filter-type" style="background: #0B0F17; color: white; border: 1px solid var(--border); padding: 0.5rem; border-radius: 8px;" onchange="filterStations()">
+                    <option value="all">All Types</option>
+                    <option value="Fast">Fast Charging</option>
+                    <option value="Slow">Slow Charging</option>
+                </select>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <label style="font-size: 0.85rem; color: var(--text-muted);">Max Price:</label>
+                <input type="number" id="filter-price" value="25" style="background: #0B0F17; color: white; border: 1px solid var(--border); padding: 0.5rem; border-radius: 8px; width: 90px;" oninput="filterStations()">
+            </div>
+        </div>
+        <div id="stations-grid-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem;">
+            <!-- Injected dynamically -->
+        </div>
+    </div>
+
+    <!-- TAB 3: BOOKINGS -->
+    <div id="cust-content-bookings" class="cust-tab-content" style="display: none;">
+        <h3 style="margin-bottom: 1rem; color: var(--text-dark);">Your Charging Bookings</h3>
+        <div id="customer-bookings-list" style="display: flex; flex-direction: column; gap: 1rem;">
+            <!-- Injected dynamically -->
+        </div>
+    </div>
+
+    <!-- TAB 4: PAYMENTS / WALLET -->
+    <div id="cust-content-payments" class="cust-tab-content" style="display: none;">
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; max-width: 500px;">
+            <h3 style="margin-bottom: 0.5rem;">Wallet Balance</h3>
+            <div style="font-size: 2.5rem; font-weight: 800; color: var(--primary); margin-bottom: 1.5rem;">₹200</div>
+            <div class="form-group">
+                <label>Add Money to Wallet (₹)</label>
+                <input type="number" id="topup-amount" value="500" placeholder="Enter amount">
+            </div>
+            <button class="btn btn-primary" type="button" onclick="topupWallet()">Proceed to Pay via UPI</button>
+        </div>
+    </div>
+
+    <!-- TAB 5: PROFILE -->
+    <div id="cust-content-profile" class="cust-tab-content" style="display: none;">
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; max-width: 500px;">
+            <h3 style="margin-bottom: 1.5rem;">Vehicle & Driver Profile</h3>
+            <form onsubmit="saveCustomerProfile(event)">
+                <div class="form-group">
+                    <label>Vehicle Model</label>
+                    <input type="text" id="profile-vehicle" value="Tata Nexon EV Max">
+                </div>
+                <div class="form-group">
+                    <label>Connector Type</label>
+                    <input type="text" id="profile-connector" value="CCS2 Fast Charger">
+                </div>
+                <button type="submit" class="btn btn-primary" type="submit">Save Changes</button>
+            </form>
+        </div>
+    </div>
+
+</div>
+
+<!-- STATION DETAIL BOOKING MODAL -->
+<div class="modal-overlay" id="booking-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 2000; align-items: center; justify-content: center;">
+    <div style="background: var(--card-bg); border: 1px solid var(--border); padding: 2rem; border-radius: var(--radius); width: 90%; max-width: 450px;">
+        <h3 id="modal-station-title" style="color: var(--primary); margin-bottom: 0.5rem;">Station</h3>
+        <p id="modal-station-details" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1.5rem;"></p>
+        <div style="display: flex; gap: 1rem; justify-content: flex-end;">
+            <button class="btn btn-outline" type="button" onclick="closeBookingModal()">Cancel</button>
+            <button class="btn btn-primary" type="button" onclick="confirmStationBooking()">Confirm Booking</button>
+        </div>
+    </div>
+</div>
                     </div>
                 </div>
             </div>

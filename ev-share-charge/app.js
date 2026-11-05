@@ -156,3 +156,124 @@ function sendAiPrompt(optionText) {
 }
 
 document.addEventListener('DOMContentLoaded', checkActiveUserSession);
+
+// ==========================================
+// MEMBER 2: CUSTOMER DASHBOARD CONTROLLER
+// ==========================================
+
+const mockStations = [
+    { id: 1, name: "⚡ Green Energy Hub", price: 15, power: "Fast (22 kW)", distance: "0.8 km", rating: "4.9" },
+    { id: 2, name: "🔋 Metro EV FastGrid", price: 12, power: "Fast (50 kW)", distance: "1.5 km", rating: "4.7" },
+    { id: 3, name: "🌱 EcoPark Private Port", price: 10, power: "Slow (7 kW)", distance: "2.4 km", rating: "4.8" }
+];
+
+let customerBookings = [
+    { id: "BK-101", station: "⚡ Green Energy Hub", slot: "Today, 4:00 PM", status: "Active" }
+];
+
+let activeSelectedStation = null;
+
+function switchCustomerTab(tabName) {
+    const tabs = document.querySelectorAll('.cust-tab-btn');
+    tabs.forEach(btn => {
+        btn.style.color = 'var(--text-muted)';
+        btn.style.borderBottomColor = 'transparent';
+    });
+
+    const contents = document.querySelectorAll('.cust-tab-content');
+    contents.forEach(c => c.style.display = 'none');
+
+    const targetContent = document.getElementById(`cust-content-${tabName}`);
+    if (targetContent) targetContent.style.display = 'block';
+
+    event.currentTarget.style.color = 'var(--primary)';
+    event.currentTarget.style.borderBottomColor = 'var(--primary)';
+
+    if (tabName === 'chargers') renderStationsList(mockStations);
+    if (tabName === 'bookings') renderCustomerBookings();
+}
+
+function renderStationsList(stations) {
+    const container = document.getElementById('stations-grid-list');
+    if (!container) return;
+
+    container.innerHTML = stations.map(st => `
+        <div style="background: #0B0F17; border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem;">
+            <h4 style="color: var(--text-dark); margin-bottom: 0.3rem;">${st.name}</h4>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">${st.power} • ${st.distance}</p>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+                <span style="font-weight: 700; color: var(--primary);">₹${st.price}/kWh</span>
+                <button class="btn btn-primary" type="button" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="openBookingModal(${st.id})">Book Now</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function filterStations() {
+    const type = document.getElementById('filter-type').value;
+    const maxPrice = parseFloat(document.getElementById('filter-price').value) || 999;
+
+    const filtered = mockStations.filter(st => {
+        const matchesType = type === 'all' || st.power.includes(type);
+        const matchesPrice = st.price <= maxPrice;
+        return matchesType && matchesPrice;
+    });
+
+    renderStationsList(filtered);
+}
+
+function openBookingModal(stationId) {
+    activeSelectedStation = mockStations.find(s => s.id === stationId);
+    if (!activeSelectedStation) return;
+
+    document.getElementById('modal-station-title').innerText = activeSelectedStation.name;
+    document.getElementById('modal-station-details').innerText = `Rate: ₹${activeSelectedStation.price}/kWh | Distance: ${activeSelectedStation.distance} | Power: ${activeSelectedStation.power}`;
+    document.getElementById('booking-modal').style.display = 'flex';
+}
+
+function closeBookingModal() {
+    document.getElementById('booking-modal').style.display = 'none';
+}
+
+function confirmStationBooking() {
+    if (!activeSelectedStation) return;
+
+    customerBookings.push({
+        id: `BK-${Math.floor(100 + Math.random() * 900)}`,
+        station: activeSelectedStation.name,
+        slot: "Tomorrow, 10:00 AM",
+        status: "Confirmed"
+    });
+
+    alert(`Successfully booked slot at ${activeSelectedStation.name}!`);
+    closeBookingModal();
+    switchCustomerTab('bookings');
+}
+
+function renderCustomerBookings() {
+    const container = document.getElementById('customer-bookings-list');
+    if (!container) return;
+
+    container.innerHTML = customerBookings.map(b => `
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h4 style="color: var(--text-dark);">${b.station}</h4>
+                <p style="font-size: 0.85rem; color: var(--text-muted);">Slot: ${b.slot}</p>
+            </div>
+            <div>
+                <span style="background: rgba(168, 85, 247, 0.15); color: var(--primary); padding: 0.25rem 0.75rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600;">${b.status}</span>
+                <button class="btn btn-outline" type="button" style="margin-left: 1rem; padding: 0.3rem 0.6rem; font-size: 0.75rem;" onclick="alert('Booking rescheduled!')">Reschedule</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function topupWallet() {
+    const amt = document.getElementById('topup-amount').value;
+    alert(`Successfully added ₹${amt} to your charging wallet!`);
+}
+
+function saveCustomerProfile(e) {
+    e.preventDefault();
+    alert('Vehicle & Profile information saved successfully!');
+}
