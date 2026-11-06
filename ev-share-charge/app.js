@@ -196,16 +196,24 @@ function renderStationsList(stations) {
     const container = document.getElementById('stations-grid-list');
     if (!container) return;
 
-    container.innerHTML = stations.map(st => `
-        <div style="background: #0B0F17; border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem;">
-            <h4 style="color: var(--text-dark); margin-bottom: 0.3rem;">${st.name}</h4>
-            <p style="font-size: 0.85rem; color: var(--text-muted);">${st.power} • ${st.distance}</p>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
-                <span style="font-weight: 700; color: var(--primary);">₹${st.price}/kWh</span>
-                <button class="btn btn-primary" type="button" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="openBookingModal(${st.id})">Book Now</button>
+    container.innerHTML = stations.map(st => {
+        const parts = st.name.split(' ');
+        const emoji = parts[0];
+        const nameText = parts.slice(1).join(' ');
+
+        return `
+            <div style="background: var(--card-bg, #8089D2); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem;">
+                <h4 style="color: var(--text-dark); margin-bottom: 0.3rem; display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 1.5rem;">${emoji}</span> ${nameText}
+                </h4>
+                <p style="font-size: 0.85rem; color: var(--text-muted);">${st.power} • ${st.distance}</p>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+                    <span style="font-weight: 700; color: var(--primary);">₹${st.price}/kWh</span>
+                    <button class="btn btn-primary" type="button" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="openBookingModal(${st.id})">Book Now</button>
+                </div>
             </div>
-        </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
 function filterStations() {
