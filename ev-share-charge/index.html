@@ -247,27 +247,57 @@
                         <div id="customer-dashboard-module">
 
     <!-- TAB 1: DASHBOARD HOME & RADAR -->
-    <div id="cust-content-home" class="cust-tab-content" style="display: block;">
-        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
-            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; height: 380px; position: relative; overflow: hidden;">
-                <h4 style="margin-bottom: 1rem; color: var(--text-dark);"><i class="fa-solid fa-map"></i> Live Station Radar</h4>
-                <div style="width: 100%; height: 300px; background: radial-gradient(circle at center, #1F2937 0%, #05070A 80%); border-radius: 8px; position: relative; display: flex; align-items: center; justify-content: center;">
-                    <div style="position: absolute; color: var(--primary); font-size: 1.2rem; top: 40%; left: 30%; cursor: pointer;" onclick="openBookingModal(1)" title="Green Energy Hub">⚡</div>
-                    <div style="position: absolute; color: var(--primary); font-size: 1.2rem; top: 60%; left: 70%; cursor: pointer;" onclick="openBookingModal(2)" title="Metro EV FastGrid">⚡</div>
-                    <span style="color: var(--text-muted); font-size: 0.85rem; position: absolute; bottom: 10px;">Click map pins to select charger</span>
+    
+
+
+
+
+<!-- TAB 1: DASHBOARD HOME & FULL FRAME MAP -->
+<div id="cust-content-home" class="cust-tab-content" style="display: block;">
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; height: 380px; display: flex; flex-direction: column;">
+            <h4 style="margin-bottom: 1rem; color: var(--text-dark);"><i class="fa-solid fa-map"></i> Live Station Map</h4>
+            <div style="width: 100%; flex-grow: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); position: relative;">
+                
+                <!-- OpenStreetMap Frame (Absolute Full Stretch) -->
+                <iframe 
+                    frameborder="0" 
+                    scrolling="no" 
+                    marginheight="0" 
+                    marginwidth="0" 
+                    src="https://www.openstreetmap.org/export/embed.html?bbox=77.53%2C12.92%2C77.65%2C13.02&amp;layer=mapnik" 
+                    style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(90%);">
+                </iframe>
+
+                <!-- Interactive Charger Pin 1 -->
+                <div onclick="openBookingModal(1)" title="Green Energy Hub" style="position: absolute; top: 45%; left: 35%; cursor: pointer; background: #A855F7; color: #fff; padding: 4px 8px; border-radius: 20px; font-weight: bold; font-size: 0.75rem; box-shadow: 0 0 10px #A855F7; z-index: 10;">
+                    ⚡ Green Hub
                 </div>
+
+                <!-- Interactive Charger Pin 2 -->
+                <div onclick="openBookingModal(2)" title="Metro EV FastGrid" style="position: absolute; top: 60%; left: 65%; cursor: pointer; background: #A855F7; color: #fff; padding: 4px 8px; border-radius: 20px; font-weight: bold; font-size: 0.75rem; box-shadow: 0 0 10px #A855F7; z-index: 10;">
+                    ⚡ Metro EV
+                </div>
+
+                <!-- Interactive Charger Pin 3 -->
+                <div onclick="openBookingModal(3)" title="EcoPark Private Port" style="position: absolute; top: 30%; left: 70%; cursor: pointer; background: #A855F7; color: #fff; padding: 4px 8px; border-radius: 20px; font-weight: bold; font-size: 0.75rem; box-shadow: 0 0 10px #A855F7; z-index: 10;">
+                    ⚡ EcoPark
+                </div>
+
             </div>
-            <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
-                <h4 style="color: var(--text-dark);">Quick Actions</h4>
-                <button class="btn btn-primary" type="button" onclick="clickCustomerSidebar('chargers', document.querySelectorAll('.sidebar-menu')[0].children[1])"><i class="fa-solid fa-magnifying-glass"></i> Find Nearby Chargers</button>
-                <button class="btn btn-outline" type="button" onclick="clickCustomerSidebar('bookings', document.querySelectorAll('.sidebar-menu')[0].children[2])"><i class="fa-solid fa-clock-rotate-left"></i> View Active Bookings</button>
-                <div style="margin-top: auto; background: #0B0F17; padding: 1rem; border-radius: 8px; border: 1px solid var(--border);">
-                    <span style="font-size: 0.8rem; color: var(--text-muted);">Active EV Connected</span>
-                    <p style="font-weight: 700; color: var(--primary); margin-top: 0.2rem;">Tata Nexon EV (CCS2)</p>
-                </div>
+        </div>
+        <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+            <h4 style="color: var(--text-dark);">Quick Actions</h4>
+            <button class="btn btn-primary" type="button" onclick="clickCustomerSidebar('chargers', document.querySelectorAll('.sidebar-menu')[0].children[1])"><i class="fa-solid fa-magnifying-glass"></i> Find Nearby Chargers</button>
+            <button class="btn btn-outline" type="button" onclick="clickCustomerSidebar('bookings', document.querySelectorAll('.sidebar-menu')[0].children[2])"><i class="fa-solid fa-clock-rotate-left"></i> View Active Bookings</button>
+            <div style="margin-top: auto; background: #0B0F17; padding: 1rem; border-radius: 8px; border: 1px solid var(--border);">
+                <span style="font-size: 0.8rem; color: var(--text-muted);">Active EV Connected</span>
+                <p style="font-weight: 700; color: var(--primary); margin-top: 0.2rem;">Tata Nexon EV (CCS2)</p>
             </div>
         </div>
     </div>
+</div>
+
 
     <!-- TAB 2: NEARBY CHARGERS -->
     <div id="cust-content-chargers" class="cust-tab-content" style="display: none;">
