@@ -1,6 +1,19 @@
 // EV Share Charge
 import React, { useState, useEffect } from 'react';
 import {
+  loginUser,
+  getCurrentUser,
+  clearToken,
+  getToken,
+  getStations,
+  getMyBookings,
+  getWallet,
+  createBooking,
+  topUpWallet,
+  rescheduleBooking,
+  getArrayResponse
+} from './api';
+import {
   Zap,
   Search,
   MapPin,
@@ -38,6 +51,7 @@ import {
   Layers,
   ArrowRight
 } from 'lucide-react';
+
 
 // --- INITIAL MOCK DATA ---
 const INITIAL_STATIONS = [
@@ -159,6 +173,9 @@ export default function App() {
   const [authRoleTab, setAuthRoleTab] = useState('driver'); // 'driver' | 'host' | 'admin'
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
 
   // Domain States
   const [stations, setStations] = useState(INITIAL_STATIONS);
@@ -171,6 +188,7 @@ export default function App() {
   const [selectedStation, setSelectedStation] = useState(null);
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [bookingSlot, setBookingSlot] = useState('');
+  const [bookingDate, setBookingDate] = useState(new Date().toISOString().slice(0, 10));
   const [topUpModalOpen, setTopUpModalOpen] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState('500');
   const [searchQuery, setSearchQuery] = useState('');
@@ -208,99 +226,247 @@ export default function App() {
     }, 4000);
   };
 
+  // Load the driver's live data from the backend.
+  const loadDriverData = async () => {
+    setDataLoading(true);
+    try {
+      const [stationResponse, bookingResponse, walletResponse] = await Promise.all([
+        getStations(),
+        getMyBookings(),
+        getWallet()
+      ]);
+
+      const stationList = getArrayResponse(stationResponse);
+      const bookingList = getArrayResponse(bookingResponse);
+
+      const normalizedStations = stationList.map((st, index) => ({
+        ...st,
+        id: st.id ?? `st-${st.db_id ?? index}`,
+        db_id: st.db_id ?? st.id,
+        name: st.name ?? 'Charging Station',
+        address: st.address ?? '',
+        power: st.power ?? '',
+        connector: st.connector ?? '',
+        price: Number(st.price ?? 0),
+        status: String(st.status ?? 'offline').toLowerCase(),
+        rating: Number(st.rating ?? 0),
+        reviews: Number(st.reviews ?? 0),
+        host: st.host ?? st.host_name ?? '',
+        availableSlots: st.available_slots ?? st.availableSlots ?? [],
+        image: st.image ?? ''
+      }));
+
+      const normalizedBookings = bookingList.map((bk, index) => {
+        const rawStatus = String(bk.status ?? 'pending').toLowerCase();
+        const status = rawStatus.includes('pending')
+          ? 'Pending Host Approval'
+          : rawStatus === 'approved' || rawStatus === 'confirmed'
+          ? 'Confirmed'
+          : rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+
+        return {
+          ...bk,
+          id: bk.id ?? `bk-${bk.db_id ?? index}`,
+          db_id: bk.db_id ?? bk.id,
+          stationName: bk.station_name ?? bk.stationName ?? bk.station?.name ?? 'Charging Station',
+          stationId: bk.station_id ?? bk.stationId,
+          date: bk.date ?? '',
+          timeSlot: bk.time_slot ?? bk.timeSlot ?? '',
+          status,
+          cost: Number(bk.cost ?? 0),
+          driverName: bk.driver_name ?? bk.driverName ?? '',
+          vehicle: bk.vehicle ?? ''
+        };
+      });
+
+      setStations(normalizedStations);
+      setBookings(normalizedBookings);
+
+      const balance = walletResponse.balance ??
+        walletResponse.wallet_balance ??
+        walletResponse.balance_amount;
+
+      if (balance !== undefined && balance !== null) {
+        setDriverWallet(Number(balance));
+      }
+    } catch (error) {
+      showToast(error.message || 'Unable to load your account data', 'error');
+    } finally {
+      setDataLoading(false);
+    }
+  };
+
+  // Restore an existing login after a page refresh.
+  useEffect(() => {
+    const restoreSession = async () => {
+      if (!getToken()) return;
+      try {
+        const user = await getCurrentUser();
+        setCurrentUser({
+          id: user.id,
+          db_id: user.db_id ?? user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role
+        });
+
+        if (user.role === 'driver') {
+          setActiveTab('explore');
+          await loadDriverData();
+        } else if (user.role === 'host') {
+          setActiveTab('stations');
+        } else if (user.role === 'admin') {
+          setActiveTab('users');
+        }
+      } catch {
+        clearToken();
+        setCurrentUser(null);
+      }
+    };
+    restoreSession();
+  }, []);
+
   // --- AUTH HANDLERS ---
   const handleOpenAuth = (role) => {
     setAuthRoleTab(role);
-    // Pre-fill email defaults for convenience while keeping true input capability
-    if (role === 'driver') setAuthEmail('rahul.driver@voltshare.in');
-    else if (role === 'host') setAuthEmail('aarav.host@voltshare.in');
-    else if (role === 'admin') setAuthEmail('karan.admin@voltshare.in');
-    setAuthPassword('••••••••');
+    setAuthError('');
+
+    if (role === 'driver') {
+      setAuthEmail('rahul.driver@voltshare.in');
+    } else if (role === 'host') {
+      setAuthEmail('aarav.host@voltshare.in');
+    } else if (role === 'admin') {
+      setAuthEmail('karan.admin@voltshare.in');
+    }
+
+    setAuthPassword('');
     setAuthModalOpen(true);
   };
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    if (!authEmail) {
-      showToast('Please enter an email address', 'error');
-      return;
+    setAuthError('');
+    setLoginLoading(true);
+
+    try {
+      await loginUser(authEmail.trim(), authPassword, authRoleTab);
+      const user = await getCurrentUser();
+
+      setCurrentUser({
+        id: user.id,
+        db_id: user.db_id ?? user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      });
+
+      if (user.role === 'driver') {
+        setActiveTab('explore');
+        await loadDriverData();
+      } else if (user.role === 'host') {
+        setActiveTab('stations');
+      } else if (user.role === 'admin') {
+        setActiveTab('users');
+      }
+
+      setAuthModalOpen(false);
+      setAuthPassword('');
+      showToast(`Welcome back, ${user.name}!`);
+    } catch (error) {
+      clearToken();
+      setAuthError(error.message || 'Invalid email or password');
+    } finally {
+      setLoginLoading(false);
     }
-
-    let userRole = authRoleTab;
-    let name = authRoleTab === 'driver' ? 'Rahul Verma' : authRoleTab === 'host' ? 'Aarav Sharma' : 'Karan Mehta Admin';
-
-    const userObj = {
-      id: `usr-${Date.now()}`,
-      name: name,
-      email: authEmail,
-      role: userRole,
-    };
-
-    setCurrentUser(userObj);
-    setActiveTab(userRole === 'driver' ? 'explore' : userRole === 'host' ? 'stations' : 'users');
-    setAuthModalOpen(false);
-    showToast(`Welcome back, ${userObj.name} (${userObj.role.toUpperCase()})`);
   };
 
   const handleLogout = () => {
+    clearToken();
     setCurrentUser(null);
     setPublicTab('home');
+    setAuthPassword('');
+    setAuthError('');
+    setStations(INITIAL_STATIONS);
+    setBookings(INITIAL_BOOKINGS);
+    setDriverWallet(450.0);
     showToast('Signed out successfully.');
   };
 
   // --- DRIVER ACTIONS ---
-  const handleConfirmBooking = () => {
+  const handleConfirmBooking = async () => {
     if (!bookingSlot) {
       showToast('Please select a time slot', 'error');
       return;
     }
-    if (driverWallet < selectedStation.price) {
-      showToast('Insufficient UPI Wallet Balance! Please top up first.', 'error');
+    if (!bookingDate) {
+      showToast('Please select a booking date', 'error');
+      return;
+    }
+    if (!selectedStation?.db_id || !Number.isInteger(Number(selectedStation.db_id))) {
+      showToast('Station ID is missing. Refresh the station list.', 'error');
       return;
     }
 
-    // Deduct wallet
-    setDriverWallet(prev => prev - selectedStation.price);
+    try {
+      await createBooking({
+        station_id: Number(selectedStation.db_id),
+        date: bookingDate,
+        time_slot: bookingSlot,
+        vehicle: 'Nexon EV Max (KA-01-EQ-9921)'
+      });
 
-    const newBk = {
-      id: `bk-${Math.floor(100 + Math.random() * 900)}`,
-      stationId: selectedStation.id,
-      stationName: selectedStation.name,
-      date: '2026-11-16',
-      timeSlot: bookingSlot,
-      status: 'Confirmed',
-      cost: selectedStation.price,
-      driverName: currentUser.name,
-      vehicle: 'Nexon EV Max (KA-01-EQ-9921)'
-    };
-
-    setBookings([newBk, ...bookings]);
-    setBookingModalOpen(false);
-    setBookingSlot('');
-    showToast(`Booking confirmed at ${selectedStation.name} for ${bookingSlot}`);
+      await loadDriverData();
+      setBookingModalOpen(false);
+      setBookingSlot('');
+      showToast(`Booking request submitted for ${selectedStation.name}.`);
+    } catch (error) {
+      showToast(error.message || 'Booking failed', 'error');
+    }
   };
 
-  const handleTopUpWallet = (e) => {
+  const handleTopUpWallet = async (e) => {
     e.preventDefault();
-    const amt = parseFloat(topUpAmount);
-    if (isNaN(amt) || amt <= 0) {
+    const amt = Number(topUpAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
       showToast('Enter a valid amount', 'error');
       return;
     }
-    setDriverWallet(prev => prev + amt);
-    setTopUpModalOpen(false);
-    showToast(`Successfully added ₹${amt.toFixed(2)} to Volt Wallet via UPI!`);
+
+    try {
+      await topUpWallet(amt);
+      const wallet = await getWallet();
+      const balance = wallet.balance ?? wallet.wallet_balance ?? wallet.balance_amount;
+      if (balance !== undefined && balance !== null) {
+        setDriverWallet(Number(balance));
+      }
+      setTopUpModalOpen(false);
+      showToast(`₹${amt.toFixed(2)} added to your wallet.`);
+    } catch (error) {
+      showToast(error.message || 'Wallet top-up failed', 'error');
+    }
   };
 
-  const handleReschedule = (bookingId) => {
+  const handleReschedule = async (bookingId) => {
     if (!rescheduleSlot) {
       showToast('Please choose a new time slot', 'error');
       return;
     }
-    setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, timeSlot: rescheduleSlot, status: 'Rescheduled' } : b));
-    setRescheduleBookingId(null);
-    setRescheduleSlot('');
-    showToast('Booking rescheduled successfully!');
+    const booking = bookings.find(b => b.id === bookingId);
+    const backendId = booking?.db_id ?? booking?.id;
+    if (backendId === undefined || backendId === null || !Number.isInteger(Number(backendId))) {
+      showToast('Booking ID is missing. Refresh your bookings.', 'error');
+      return;
+    }
+
+    try {
+      await rescheduleBooking(Number(backendId), booking.date, rescheduleSlot);
+      await loadDriverData();
+      setRescheduleBookingId(null);
+      setRescheduleSlot('');
+      showToast('Booking rescheduled successfully!');
+    } catch (error) {
+      showToast(error.message || 'Unable to reschedule booking', 'error');
+    }
   };
 
   // --- HOST ACTIONS ---
@@ -1016,8 +1182,8 @@ export default function App() {
                               style={{ top: pos.top, left: pos.left }}
                               onClick={() => {
                                 setSelectedStation(st);
-                                setBookingSlot(st.availableSlots[0] || '');
-                                setBookingModalOpen(true);
+                                setBookingSlot(st.availableSlots?.[0] || '');
+                                if (st.status === 'active') setBookingModalOpen(true);
                               }}
                               className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer z-20 group transition-all duration-200 ${isSelected ? 'scale-110' : 'hover:scale-110'
                                 }`}
@@ -1070,8 +1236,8 @@ export default function App() {
                               disabled={st.status !== 'active'}
                               onClick={() => {
                                 setSelectedStation(st);
-                                setBookingSlot(st.availableSlots[0] || '');
-                                setBookingModalOpen(true);
+                                setBookingSlot(st.availableSlots?.[0] || '');
+                                if (st.status === 'active') setBookingModalOpen(true);
                               }}
                               className={`w-full py-2.5 font-semibold text-xs transition-colors uppercase tracking-wider ${st.status === 'active'
                                   ? 'bg-[#D9FF54] text-[#111916] hover:bg-[#c8f03e]'
@@ -1103,7 +1269,7 @@ export default function App() {
                               <p className="text-xs text-[#A3B3AA]">Vehicle: {bk.vehicle}</p>
                             </div>
                             <div className="flex items-center gap-4">
-                              <span className="text-lg font-bold text-[#D9FF54]">₹{bk.cost.toFixed(2)}</span>
+                              <span className="text-lg font-bold text-[#D9FF54]">₹{Number(bk.cost || 0).toFixed(2)}</span>
                               {rescheduleBookingId === bk.id ? (
                                 <div className="flex items-center gap-2">
                                   <select
@@ -1446,21 +1612,21 @@ export default function App() {
             {/* Role Tabs */}
             <div className="grid grid-cols-3 gap-1 bg-[#111916] p-1 border border-[#2D3F36]">
               <button
-                onClick={() => setAuthRoleTab('driver')}
+                onClick={() => { setAuthRoleTab('driver'); setAuthError(''); }}
                 className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'driver' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
                   }`}
               >
                 Driver
               </button>
               <button
-                onClick={() => setAuthRoleTab('host')}
+                onClick={() => { setAuthRoleTab('host'); setAuthError(''); }}
                 className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'host' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
                   }`}
               >
                 Host
               </button>
               <button
-                onClick={() => setAuthRoleTab('admin')}
+                onClick={() => { setAuthRoleTab('admin'); setAuthError(''); }}
                 className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'admin' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
                   }`}
               >
@@ -1490,11 +1656,17 @@ export default function App() {
                   className="w-full bg-[#111916] border border-[#2D3F36] px-3 py-2 text-xs text-[#F4F6F0] focus:border-[#D9FF54] outline-none"
                 />
               </div>
+              {authError && (
+                <div className="p-3 border border-red-500 bg-red-950/40 text-red-300 text-xs" role="alert">
+                  {authError}
+                </div>
+              )}
               <button
                 type="submit"
-                className="w-full py-3 bg-[#D9FF54] text-[#111916] font-bold text-xs uppercase tracking-wider hover:bg-[#c8f03e] transition-colors"
+                disabled={loginLoading}
+                className="w-full py-3 bg-[#D9FF54] text-[#111916] font-bold text-xs uppercase tracking-wider hover:bg-[#c8f03e] transition-colors disabled:opacity-50"
               >
-                Authenticate as {authRoleTab.toUpperCase()} &gt;
+                {loginLoading ? 'AUTHENTICATING...' : `Authenticate as ${authRoleTab.toUpperCase()} >`}
               </button>
             </form>
           </div>
@@ -1526,9 +1698,19 @@ export default function App() {
               </div>
 
               <div>
+                <label className="text-[10px] text-[#A3B3AA] uppercase block mb-2">Booking Date</label>
+                <input
+                  type="date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  value={bookingDate}
+                  onChange={e => setBookingDate(e.target.value)}
+                  className="w-full bg-[#111916] border border-[#2D3F36] p-2 text-xs text-[#F4F6F0]"
+                />
+              </div>
+              <div>
                 <label className="text-[10px] text-[#A3B3AA] uppercase block mb-2">Available Time Slots</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {selectedStation.availableSlots.map(slot => (
+                  {(selectedStation.availableSlots || []).map(slot => (
                     <button
                       key={slot}
                       onClick={() => setBookingSlot(slot)}
