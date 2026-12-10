@@ -3,6 +3,17 @@ import React, { useState, useEffect } from 'react';
 import {
   loginUser,
   getCurrentUser,
+  getMyStations,
+  createStation,
+  updateStationStatus,
+  updateBookingStatus,
+  withdrawWallet,
+  getHostEarnings,
+  getKyc,
+  reviewKyc,
+  getAdminUsers,
+  updateUserStatus,
+  getAdminStations,
   clearToken,
   getToken,
   getStations,
@@ -228,73 +239,56 @@ export default function App() {
 
   // Load the driver's live data from the backend.
   const loadDriverData = async () => {
+    return loadPortalData(currentUser?.role || 'driver');
+  };
+
+  const loadPortalData = async (role) => {
     setDataLoading(true);
     try {
-      const [stationResponse, bookingResponse, walletResponse] = await Promise.all([
-        getStations(),
-        getMyBookings(),
-        getWallet()
-      ]);
-
+      const stationResponse = role === 'host' ? await getMyStations() :
+        role === 'admin' ? await getAdminStations() : await getStations();
+      const bookingResponse = await getMyBookings();
       const stationList = getArrayResponse(stationResponse);
       const bookingList = getArrayResponse(bookingResponse);
-
-      const normalizedStations = stationList.map((st, index) => ({
-        ...st,
-        id: st.id ?? `st-${st.db_id ?? index}`,
-        db_id: st.db_id ?? st.id,
-        name: st.name ?? 'Charging Station',
-        address: st.address ?? '',
-        power: st.power ?? '',
-        connector: st.connector ?? '',
-        price: Number(st.price ?? 0),
+      setStations(stationList.map((st, index) => ({
+        ...st, id: st.id ?? `st-${st.db_id ?? index}`,
+        db_id: st.db_id ?? st.id, price: Number(st.price ?? 0),
         status: String(st.status ?? 'offline').toLowerCase(),
-        rating: Number(st.rating ?? 0),
-        reviews: Number(st.reviews ?? 0),
-        host: st.host ?? st.host_name ?? '',
-        availableSlots: st.available_slots ?? st.availableSlots ?? [],
-        image: st.image ?? ''
-      }));
-
-      const normalizedBookings = bookingList.map((bk, index) => {
-        const rawStatus = String(bk.status ?? 'pending').toLowerCase();
-        const status = rawStatus.includes('pending')
+        availableSlots: st.availableSlots ?? st.available_slots ?? []
+      })));
+      setBookings(bookingList.map((bk, index) => ({
+        ...bk, id: bk.id ?? `bk-${bk.db_id ?? index}`,
+        db_id: bk.db_id ?? bk.id,
+        stationName: bk.stationName ?? bk.station_name ?? 'Charging Station',
+        stationId: bk.stationId ?? bk.station_id,
+        timeSlot: bk.timeSlot ?? bk.time_slot ?? '',
+        driverName: bk.driverName ?? bk.driver_name ?? '',
+        status: String(bk.status ?? 'pending').toLowerCase().includes('pending')
           ? 'Pending Host Approval'
-          : rawStatus === 'approved' || rawStatus === 'confirmed'
-          ? 'Confirmed'
-          : rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
-
-        return {
-          ...bk,
-          id: bk.id ?? `bk-${bk.db_id ?? index}`,
-          db_id: bk.db_id ?? bk.id,
-          stationName: bk.station_name ?? bk.stationName ?? bk.station?.name ?? 'Charging Station',
-          stationId: bk.station_id ?? bk.stationId,
-          date: bk.date ?? '',
-          timeSlot: bk.time_slot ?? bk.timeSlot ?? '',
-          status,
-          cost: Number(bk.cost ?? 0),
-          driverName: bk.driver_name ?? bk.driverName ?? '',
-          vehicle: bk.vehicle ?? ''
-        };
-      });
-
-      setStations(normalizedStations);
-      setBookings(normalizedBookings);
-
-      const balance = walletResponse.balance ??
-        walletResponse.wallet_balance ??
-        walletResponse.balance_amount;
-
-      if (balance !== undefined && balance !== null) {
-        setDriverWallet(Number(balance));
+          : String(bk.status ?? '').toLowerCase() === 'approved' ? 'Confirmed'
+          : bk.status
+      })));
+      const wallet = await getWallet();
+      setDriverWallet(Number(wallet.balance ?? 0));
+      if (role === 'host') {
+        const earnings = await getHostEarnings();
+        setHostEarnings(Number(earnings.balance ?? 0));
+      }
+      if (role === 'admin') {
+        const [adminUsers, kyc] = await Promise.all([getAdminUsers(), getKyc()]);
+        setUsers(getArrayResponse(adminUsers));
+        setKycRequests(getArrayResponse(kyc));
+      }
+      if (role === 'host') {
+        const kyc = await getKyc();
+        setKycRequests(getArrayResponse(kyc));
       }
     } catch (error) {
-      showToast(error.message || 'Unable to load your account data', 'error');
+      showToast(error.message || 'Unable to load portal data', 'error');
     } finally {
       setDataLoading(false);
     }
-  };
+  };;
 
   // Restore an existing login after a page refresh.
   useEffect(() => {
@@ -312,11 +306,13 @@ export default function App() {
 
         if (user.role === 'driver') {
           setActiveTab('explore');
-          await loadDriverData();
+          await loadPortalData(user.role);
         } else if (user.role === 'host') {
           setActiveTab('stations');
+          await loadPortalData(user.role);
         } else if (user.role === 'admin') {
           setActiveTab('users');
+          await loadPortalData(user.role);
         }
       } catch {
         clearToken();
@@ -362,11 +358,13 @@ export default function App() {
 
       if (user.role === 'driver') {
         setActiveTab('explore');
-        await loadDriverData();
+        await loadPortalData(user.role);
       } else if (user.role === 'host') {
         setActiveTab('stations');
+        await loadPortalData(user.role);
       } else if (user.role === 'admin') {
         setActiveTab('users');
+        await loadPortalData(user.role);
       }
 
       setAuthModalOpen(false);
@@ -415,7 +413,7 @@ export default function App() {
         vehicle: 'Nexon EV Max (KA-01-EQ-9921)'
       });
 
-      await loadDriverData();
+      await loadPortalData(user.role);
       setBookingModalOpen(false);
       setBookingSlot('');
       showToast(`Booking request submitted for ${selectedStation.name}.`);
@@ -460,7 +458,7 @@ export default function App() {
 
     try {
       await rescheduleBooking(Number(backendId), booking.date, rescheduleSlot);
-      await loadDriverData();
+      await loadPortalData(user.role);
       setRescheduleBookingId(null);
       setRescheduleSlot('');
       showToast('Booking rescheduled successfully!');
@@ -470,94 +468,96 @@ export default function App() {
   };
 
   // --- HOST ACTIONS ---
-  const handleToggleStationStatus = (id) => {
-    setStations(prev => prev.map(st => {
-      if (st.id === id) {
-        const nextStatus = st.status === 'active' ? 'offline' : 'active';
-        showToast(`${st.name} is now ${nextStatus.toUpperCase()}`);
-        return { ...st, status: nextStatus };
-      }
-      return st;
-    }));
-  };
+  const handleToggleStationStatus = async (id) => {
+    const station = stations.find(st => st.id === id);
+    if (!station) return;
+    try {
+      const next = station.status === 'active' ? 'offline' : 'active';
+      await updateStationStatus(Number(station.db_id ?? String(id).replace('st-', '')), next);
+      await loadPortalData(currentUser.role);
+      showToast(`${station.name} is now ${next.toUpperCase()}`);
+    } catch (error) { showToast(error.message || 'Station update failed', 'error'); }
+  };;
 
-  const handleAddStation = (e) => {
+  const handleAddStation = async (e) => {
     e.preventDefault();
     if (!newStation.name || !newStation.address) {
-      showToast('Please fill out station name and address', 'error');
-      return;
+      showToast('Please fill out station name and address', 'error'); return;
     }
-    const created = {
-      id: `st-${Date.now()}`,
-      name: newStation.name,
-      address: newStation.address,
-      lat: 12.9500,
-      lng: 77.6500,
-      power: newStation.power,
-      connector: newStation.connector,
-      price: parseFloat(newStation.price) || 15.0,
-      status: 'active',
-      rating: 5.0,
-      reviews: 1,
-      host: currentUser ? currentUser.name : 'Host User',
-      hostId: currentUser ? currentUser.id : 'h-101',
-      availableSlots: ['09:00 - 10:00', '11:00 - 12:00', '15:00 - 16:00'],
-      image: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&q=80&w=600'
-    };
-    setStations([created, ...stations]);
-    setNewStation({ name: '', address: '', power: '22 kW AC', connector: 'Type 2', price: '15.0' });
-    showToast('New charging station created and live!');
-  };
+    try {
+      await createStation({
+        name: newStation.name, address: newStation.address,
+        power: newStation.power, connector: newStation.connector,
+        price: Number(newStation.price), lat: 12.95, lng: 77.65
+      });
+      setNewStation({ name: '', address: '', power: '22 kW AC', connector: 'Type 2', price: '15.0' });
+      await loadPortalData('host');
+      showToast('Station saved to the database and published!');
+    } catch (error) { showToast(error.message || 'Unable to create station', 'error'); }
+  };;
 
-  const handleHostApproveBooking = (id) => {
-    setBookings(prev => prev.map(b => {
-      if (b.id === id) {
-        setHostEarnings(e => e + b.cost);
-        return { ...b, status: 'Approved' };
-      }
-      return b;
-    }));
-    showToast('Booking request approved! Earnings updated.');
-  };
+  const handleHostApproveBooking = async (id) => {
+    const booking = bookings.find(b => b.id === id);
+    try {
+      await updateBookingStatus(Number(booking?.db_id ?? String(id).replace('bk-', '')), 'Approved');
+      await loadPortalData('host');
+      showToast('Booking approved and host earnings updated.');
+    } catch (error) { showToast(error.message || 'Approval failed', 'error'); }
+  };;
 
-  const handleHostDeclineBooking = (id) => {
-    setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'Declined' } : b));
-    showToast('Booking request declined.');
-  };
+  const handleHostDeclineBooking = async (id) => {
+    const booking = bookings.find(b => b.id === id);
+    try {
+      await updateBookingStatus(Number(booking?.db_id ?? String(id).replace('bk-', '')), 'Declined');
+      await loadPortalData('host');
+      showToast('Booking declined and driver refunded.');
+    } catch (error) { showToast(error.message || 'Decline failed', 'error'); }
+  };;
 
-  const handleWithdrawFunds = (e) => {
+  const handleWithdrawFunds = async (e) => {
     e.preventDefault();
-    const amt = parseFloat(withdrawAmount);
-    if (isNaN(amt) || amt > hostEarnings) {
-      showToast('Invalid or insufficient balance for withdrawal', 'error');
-      return;
+    const amt = Number(withdrawAmount);
+    if (!Number.isFinite(amt) || amt <= 0 || amt > hostEarnings) {
+      showToast('Invalid or insufficient balance for withdrawal', 'error'); return;
     }
-    setHostEarnings(prev => prev - amt);
-    setWithdrawModalOpen(false);
-    showToast(`Withdrawal of ₹${amt.toFixed(2)} dispatched to your UPI account!`);
-  };
+    try {
+      await withdrawWallet(amt);
+      const earnings = await getHostEarnings();
+      setHostEarnings(Number(earnings.balance ?? 0));
+      setWithdrawModalOpen(false);
+      showToast(`Withdrawal of ₹${amt.toFixed(2)} recorded in demo wallet.`);
+    } catch (error) { showToast(error.message || 'Withdrawal failed', 'error'); }
+  };;
 
   // --- ADMIN ACTIONS ---
-  const handleToggleUserStatus = (userId) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const next = u.status === 'active' ? 'suspended' : 'active';
-        showToast(`User ${u.name} set to ${next.toUpperCase()}`);
-        return { ...u, status: next };
-      }
-      return u;
-    }));
-  };
+  const handleToggleUserStatus = async (userId) => {
+    const target = users.find(u => String(u.id) === String(userId));
+    if (!target) return;
+    const next = target.status === 'active' ? 'suspended' : 'active';
+    try {
+      await updateUserStatus(Number(target.db_id ?? target.id), next);
+      await loadPortalData('admin');
+      showToast(`User ${target.name} set to ${next.toUpperCase()}`);
+    } catch (error) { showToast(error.message || 'User update failed', 'error'); }
+  };;
 
-  const handleApproveKYC = (kycId) => {
-    setKycRequests(prev => prev.map(k => k.id === kycId ? { ...k, status: 'approved' } : k));
-    showToast('Host KYC verification approved!');
-  };
+  const handleApproveKYC = async (kycId) => {
+    const item = kycRequests.find(k => k.id === kycId);
+    try {
+      await reviewKyc(Number(item?.db_id ?? String(kycId).replace('kyc-', '')), 'approved');
+      await loadPortalData('admin');
+      showToast('Host KYC verification approved!');
+    } catch (error) { showToast(error.message || 'KYC approval failed', 'error'); }
+  };;
 
-  const handleRejectKYC = (kycId) => {
-    setKycRequests(prev => prev.map(k => k.id === kycId ? { ...k, status: 'rejected' } : k));
-    showToast('Host KYC verification rejected');
-  };
+  const handleRejectKYC = async (kycId) => {
+    const item = kycRequests.find(k => k.id === kycId);
+    try {
+      await reviewKyc(Number(item?.db_id ?? String(kycId).replace('kyc-', '')), 'rejected');
+      await loadPortalData('admin');
+      showToast('Host KYC verification rejected');
+    } catch (error) { showToast(error.message || 'KYC rejection failed', 'error'); }
+  };;
 
   // --- AI ASSISTANT ---
   const handleSendAiMessage = (e) => {
