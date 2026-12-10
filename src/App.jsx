@@ -309,8 +309,10 @@ export default function App() {
           await loadPortalData(user.role);
         } else if (user.role === 'host') {
           setActiveTab('stations');
+          await loadPortalData(user.role);
         } else if (user.role === 'admin') {
           setActiveTab('users');
+          await loadPortalData(user.role);
         }
       } catch {
         clearToken();
@@ -359,8 +361,10 @@ export default function App() {
         await loadPortalData(user.role);
       } else if (user.role === 'host') {
         setActiveTab('stations');
+        await loadPortalData(user.role);
       } else if (user.role === 'admin') {
         setActiveTab('users');
+        await loadPortalData(user.role);
       }
 
       setAuthModalOpen(false);
