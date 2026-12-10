@@ -1,3 +1,4 @@
+
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 
@@ -16,8 +17,8 @@ class RegisterInput(BaseModel):
 
 
 class StationInput(BaseModel):
-    name: str
-    address: str
+    name: str = Field(min_length=2, max_length=150)
+    address: str = Field(min_length=5, max_length=250)
     lat: float = 12.95
     lng: float = 77.65
     power: str
@@ -43,13 +44,22 @@ class StatusInput(BaseModel):
 
 
 class TopUpInput(BaseModel):
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, le=100000)
 
 
 class WithdrawalInput(BaseModel):
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, le=100000)
 
 
 class KYCInput(BaseModel):
     property_type: str
     document_type: str
+
+
+class ReviewInput(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)
+
+
+class ChatInput(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)

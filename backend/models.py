@@ -1,9 +1,12 @@
 
+from datetime import datetime
+
 from sqlalchemy import (
-    Column, Integer, String, Float, ForeignKey, DateTime, Text
+    Column, Integer, String, Float, ForeignKey,
+    DateTime, Text, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
-from datetime import datetime
+
 from database import Base
 
 
@@ -22,6 +25,8 @@ class User(Base):
 
     stations = relationship("Station", back_populates="host")
     bookings = relationship("Booking", back_populates="driver")
+    transactions = relationship("Transaction", back_populates="user")
+    reviews = relationship("Review", back_populates="driver")
 
 
 class Station(Base):
@@ -36,7 +41,7 @@ class Station(Base):
     connector = Column(String(100), default="Type 2")
     price = Column(Float, nullable=False)
     status = Column(String(20), default="active")
-    rating = Column(Float, default=5.0)
+    rating = Column(Float, default=0.0)
     reviews = Column(Integer, default=0)
     host_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     available_slots = Column(Text, default="[]")
@@ -44,6 +49,7 @@ class Station(Base):
 
     host = relationship("User", back_populates="stations")
     bookings = relationship("Booking", back_populates="station")
+    review_items = relationship("Review", back_populates="station")
 
 
 class Booking(Base):
@@ -61,6 +67,7 @@ class Booking(Base):
 
     station = relationship("Station", back_populates="bookings")
     driver = relationship("User", back_populates="bookings")
+    review = relationship("Review", back_populates="booking", uselist=False)
 
 
 class Transaction(Base):
@@ -74,6 +81,8 @@ class Transaction(Base):
     status = Column(String(30), default="completed")
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    user = relationship("User", back_populates="transactions")
+
 
 class KYCRequest(Base):
     __tablename__ = "kyc_requests"
@@ -85,3 +94,22 @@ class KYCRequest(Base):
     status = Column(String(30), default="pending")
     submitted_at = Column(DateTime, default=datetime.utcnow)
     admin_note = Column(String(300))
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (
+        UniqueConstraint("booking_id", name="uq_review_booking"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    booking_id = Column(Integer, ForeignKey("bookings.id"), nullable=False)
+    station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    driver_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    rating = Column(Integer, nullable=False)
+    comment = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    booking = relationship("Booking", back_populates="review")
+    station = relationship("Station", back_populates="review_items")
+    driver = relationship("User", back_populates="reviews")

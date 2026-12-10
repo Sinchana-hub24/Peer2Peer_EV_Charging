@@ -22,3 +22,19 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Environment secrets
+.env
+.env.*
+backend/.env
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+backend/voltshare.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

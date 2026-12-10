@@ -1,273 +1,1021 @@
-import json, os
-from datetime import date
-from fastapi import FastAPI, Depends, HTTPException, Header
+
+import json
+import os
+from datetime import date, datetime
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import text, func
 from sqlalchemy.orm import Session
-from sqlalchemy import text
-import jwt
+from sqlalchemy.exc import IntegrityError
+
 from database import Base, engine, get_db, SessionLocal
-from models import User, Station, Booking, Transaction, KYCRequest
-from schemas import LoginInput, RegisterInput, StationInput, BookingInput, RescheduleInput, StatusInput, TopUpInput, WithdrawalInput, KYCInput
-from auth import hash_password, verify_password, create_access_token, decode_access_token
-from fastapi.security import HTTPBearer
+from models import User, Station, Booking, Transaction, KYCRequest, Review
+from schemas import (
+    LoginInput, RegisterInput, StationInput, BookingInput,
+    RescheduleInput, StatusInput, TopUpInput, WithdrawalInput,
+    KYCInput, ReviewInput, ChatInput
+)
+from auth import (
+    hash_password, verify_password,
+    create_access_token, decode_access_token
+)
 
-security = HTTPBearer()
+load_dotenv()
 
-Base.metadata.create_all(bind=engine)
-app=FastAPI(title="VoltShare API",version="2.0.0")
-app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",")],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
+app = FastAPI(title="VoltShare API", version="3.0.0")
+security = HTTPBearer(auto_error=False)
 
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials
+origins = [
+    item.strip()
+    for item in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if item.strip()
+]
 
-def current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
-):
-    token = credentials.credentials
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
 
-    try:
-        payload = decode_access_token(token)
-        user_id = int(payload["sub"])
 
-        user = db.query(User).filter(User.id == user_id).first()
+# -------------------- DATABASE --------------------
 
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
+@app.on_event("startup")
+def startup():
+    Base.metadata.create_all(bind=engine)
 
-        return user
+    # Seed only missing demo accounts. Never reset existing
+    # passwords, balances, or suspended account statuses.
+    with SessionLocal() as db:
+        seed_demo_data(db)
 
-    except Exception:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired token"
-        )
-def role(*roles):
-    def check(u=Depends(current_user)):
-        if u.role not in roles: raise HTTPException(403,"Permission denied")
-        return u
-    return check
-def output_user(u):
-    return {"id":u.id,"db_id":u.id,"name":u.name,"email":u.email,"role":u.role,"status":u.status,"wallet":u.wallet_balance,"wallet_balance":u.wallet_balance,"joined":u.joined}
-def output_station(s):
-    return {"id":f"st-{s.id}","db_id":s.id,"name":s.name,"address":s.address,"lat":s.lat,"lng":s.lng,"power":s.power,"connector":s.connector,"price":s.price,"status":s.status,"rating":s.rating,"reviews":s.reviews,"host":s.host.name if s.host else "","hostId":s.host_id,"availableSlots":json.loads(s.available_slots or "[]"),"image":s.image or ""}
-def output_booking(b):
-    return {"id":f"bk-{b.id}","db_id":b.id,"stationId":f"st-{b.station_id}","station_id":b.station_id,"stationName":b.station.name,"station_name":b.station.name,"date":b.date,"timeSlot":b.time_slot,"time_slot":b.time_slot,"status":b.status,"cost":b.cost,"driverName":b.driver.name,"driver_name":b.driver.name,"vehicle":b.vehicle}
-def tx(db,uid,kind,amount,desc):
-    db.add(Transaction(user_id=uid,transaction_type=kind,amount=amount,description=desc,status="completed"))
 
-def seed(db):
+def seed_demo_data(db: Session):
     demo_users = [
         {
             "name": "Rahul Verma",
             "email": "rahul.driver@voltshare.in",
             "password": "Driver@123",
             "role": "driver",
+            "wallet": 450.0
         },
         {
             "name": "Aarav Sharma",
             "email": "aarav.host@voltshare.in",
             "password": "Host@123",
             "role": "host",
+            "wallet": 0.0
         },
         {
             "name": "Priya Nair",
             "email": "priya.host@voltshare.in",
             "password": "Host@123",
             "role": "host",
+            "wallet": 0.0
         },
         {
             "name": "Karan Mehta",
             "email": "karan.admin@voltshare.in",
             "password": "Admin@123",
             "role": "admin",
-        },
+            "wallet": 0.0
+        }
     ]
 
-    # Create missing demo users or reset their demo passwords.
     for item in demo_users:
-        user = db.query(User).filter(
+        existing = db.query(User).filter(
             User.email == item["email"]
         ).first()
 
-        if user is None:
-            user = User(
+        if existing is None:
+            db.add(User(
                 name=item["name"],
                 email=item["email"],
                 password_hash=hash_password(item["password"]),
                 role=item["role"],
                 status="active",
-                wallet_balance=450 if item["role"] == "driver" else 0,
-            )
-            db.add(user)
-        else:
-            user.password_hash = hash_password(item["password"])
-            user.role = item["role"]
-            user.status = "active"
+                wallet_balance=item["wallet"]
+            ))
 
     db.commit()
 
-    # Add sample stations only if none exist.
     if db.query(Station).count() == 0:
-        host = db.query(User).filter(
+        aarav = db.query(User).filter(
             User.email == "aarav.host@voltshare.in"
         ).first()
 
-        stations = [
+        priya = db.query(User).filter(
+            User.email == "priya.host@voltshare.in"
+        ).first()
+
+        slots = json.dumps([
+            "09:00 - 10:00",
+            "11:00 - 12:00",
+            "14:00 - 15:00",
+            "17:00 - 18:00"
+        ])
+
+        db.add_all([
             Station(
                 name="Koramangala Green Hub",
-                address="80 Feet Rd, Koramangala, Bengaluru",
+                address="80 Feet Road, Koramangala, Bengaluru",
                 lat=12.9352,
                 lng=77.6245,
                 power="60 kW Fast DC",
                 connector="CCS2 / Type 2",
                 price=18.5,
                 status="active",
-                rating=4.8,
-                reviews=42,
-                host_id=host.id,
-                available_slots=json.dumps([
-                    "09:00 - 10:00",
-                    "11:00 - 12:00",
-                    "14:00 - 15:00",
-                    "17:00 - 18:00",
-                ]),
+                host_id=aarav.id,
+                available_slots=slots
+            ),
+            Station(
+                name="Indiranagar Solar Plug",
+                address="100 Feet Road, Indiranagar, Bengaluru",
+                lat=12.9784,
+                lng=77.6408,
+                power="22 kW AC Dual",
+                connector="Type 2",
+                price=14.0,
+                status="active",
+                host_id=priya.id,
+                available_slots=slots
+            ),
+            Station(
+                name="Whitefield Tech Park ChargePoint",
+                address="ITPL Main Road, Whitefield, Bengaluru",
+                lat=12.9850,
+                lng=77.7260,
+                power="120 kW Ultra-Fast",
+                connector="CCS2",
+                price=22.0,
+                status="active",
+                host_id=priya.id,
+                available_slots=slots
             )
-        ]
+        ])
 
-        db.add_all(stations)
         db.commit()
-@app.on_event("startup")
-def startup():
-    Base.metadata.create_all(bind=engine)
-    with SessionLocal() as db: seed(db)
+
+
+# -------------------- AUTHENTICATION --------------------
+
+def current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
+):
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Login required")
+
+    try:
+        payload = decode_access_token(credentials.credentials)
+        user_id = int(payload["sub"])
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    user = db.query(User).filter(User.id == user_id).first()
+
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="Account suspended")
+
+    return user
+
+
+def role(*allowed_roles):
+    def check(user=Depends(current_user)):
+        if user.role not in allowed_roles:
+            raise HTTPException(status_code=403, detail="Permission denied")
+        return user
+    return check
+
+
+def output_user(user):
+    return {
+        "id": user.id,
+        "db_id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "status": user.status,
+        "wallet": user.wallet_balance,
+        "wallet_balance": user.wallet_balance,
+        "joined": user.joined
+    }
+
+
+def output_station(station):
+    return {
+        "id": f"st-{station.id}",
+        "db_id": station.id,
+        "name": station.name,
+        "address": station.address,
+        "lat": station.lat,
+        "lng": station.lng,
+        "power": station.power,
+        "connector": station.connector,
+        "price": station.price,
+        "status": station.status,
+        "rating": station.rating,
+        "reviews": station.reviews,
+        "host": station.host.name if station.host else "",
+        "hostId": station.host_id,
+        "availableSlots": json.loads(station.available_slots or "[]"),
+        "image": station.image or ""
+    }
+
+
+def output_booking(booking):
+    return {
+        "id": f"bk-{booking.id}",
+        "db_id": booking.id,
+        "stationId": f"st-{booking.station_id}",
+        "station_id": booking.station_id,
+        "stationName": booking.station.name,
+        "station_name": booking.station.name,
+        "date": booking.date,
+        "timeSlot": booking.time_slot,
+        "time_slot": booking.time_slot,
+        "status": booking.status,
+        "cost": booking.cost,
+        "driverName": booking.driver.name,
+        "driver_name": booking.driver.name,
+        "driver_id": booking.driver_id,
+        "vehicle": booking.vehicle
+    }
+
+
+def add_transaction(db, user_id, kind, amount, description):
+    db.add(Transaction(
+        user_id=user_id,
+        transaction_type=kind,
+        amount=amount,
+        description=description,
+        status="completed"
+    ))
+
+
+def commit_or_rollback(db):
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Database operation failed"
+        )
+
+
+# -------------------- HEALTH --------------------
+
 @app.get("/")
-def root(): return {"application":"VoltShare API","status":"healthy"}
+def root():
+    return {"application": "VoltShare API", "status": "healthy"}
+
+
 @app.get("/api/health")
-def health(db:Session=Depends(get_db)):
-    db.execute(text("SELECT 1")); return {"status":"healthy","database":"connected"}
+def health(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "healthy", "database": "connected"}
+
+
+# -------------------- AUTH ROUTES --------------------
+
 @app.post("/api/auth/register")
-def register(d:RegisterInput,db:Session=Depends(get_db)):
-    if d.role not in ["driver","host"]: raise HTTPException(400,"Only drivers and hosts can register")
-    if db.query(User).filter(User.email==d.email.lower()).first(): raise HTTPException(409,"Email already registered")
-    u=User(name=d.name,email=d.email.lower(),password_hash=hash_password(d.password),role=d.role,wallet_balance=0,status="active")
-    db.add(u); db.commit(); db.refresh(u)
-    return {"access_token":create_access_token(u.id,u.role),"token_type":"bearer","user":output_user(u)}
+def register(data: RegisterInput, db: Session = Depends(get_db)):
+    if data.role not in ["driver", "host"]:
+        raise HTTPException(400, "Only drivers and hosts can register")
+
+    email = data.email.lower()
+
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(409, "Email already registered")
+
+    user = User(
+        name=data.name,
+        email=email,
+        password_hash=hash_password(data.password),
+        role=data.role,
+        status="active",
+        wallet_balance=0.0
+    )
+
+    db.add(user)
+    commit_or_rollback(db)
+    db.refresh(user)
+
+    return {
+        "access_token": create_access_token(user.id, user.role),
+        "token_type": "bearer",
+        "user": output_user(user)
+    }
+
+
 @app.post("/api/auth/login")
-def login(d:LoginInput,db:Session=Depends(get_db)):
-    u=db.query(User).filter(User.email==d.email.lower()).first()
-    if not u or not verify_password(d.password,u.password_hash): raise HTTPException(401,"Incorrect email or password")
-    if u.role!=d.role: raise HTTPException(403,"Choose the correct account role")
-    if u.status!="active": raise HTTPException(403,"Account suspended")
-    return {"access_token":create_access_token(u.id,u.role),"token_type":"bearer","user":output_user(u)}
+def login(data: LoginInput, db: Session = Depends(get_db)):
+    user = db.query(User).filter(
+        User.email == data.email.lower()
+    ).first()
+
+    if not user or not verify_password(data.password, user.password_hash):
+        raise HTTPException(401, "Incorrect email or password")
+
+    if user.role != data.role:
+        raise HTTPException(403, "Choose the correct account role")
+
+    if user.status != "active":
+        raise HTTPException(403, "Account suspended")
+
+    return {
+        "access_token": create_access_token(user.id, user.role),
+        "token_type": "bearer",
+        "user": output_user(user)
+    }
+
+
 @app.get("/api/auth/me")
-def me(u=Depends(current_user)): return output_user(u)
+def me(user=Depends(current_user)):
+    return output_user(user)
+
+
+# -------------------- STATIONS --------------------
+
 @app.get("/api/stations")
-def stations(db:Session=Depends(get_db)): return [output_station(s) for s in db.query(Station).order_by(Station.id.desc()).all()]
+def stations(db: Session = Depends(get_db)):
+    return [
+        output_station(s)
+        for s in db.query(Station).order_by(Station.id.desc()).all()
+    ]
+
+
 @app.get("/api/stations/mine")
-def my_stations(db:Session=Depends(get_db),u=Depends(role("host"))): return [output_station(s) for s in db.query(Station).filter(Station.host_id==u.id).all()]
+def my_stations(
+    db: Session = Depends(get_db),
+    user=Depends(role("host"))
+):
+    return [
+        output_station(s)
+        for s in db.query(Station).filter(
+            Station.host_id == user.id
+        ).all()
+    ]
+
+
 @app.post("/api/stations")
-def add_station(d:StationInput,db:Session=Depends(get_db),u=Depends(role("host"))):
-    s=Station(name=d.name,address=d.address,lat=d.lat,lng=d.lng,power=d.power,connector=d.connector,price=d.price,status="active",host_id=u.id,available_slots=json.dumps(["09:00 - 10:00","11:00 - 12:00","15:00 - 16:00"]),image=d.image or "")
-    db.add(s); db.commit(); db.refresh(s); return output_station(s)
+def add_station(
+    data: StationInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("host"))
+):
+    station = Station(
+        name=data.name,
+        address=data.address,
+        lat=data.lat,
+        lng=data.lng,
+        power=data.power,
+        connector=data.connector,
+        price=data.price,
+        status="active",
+        host_id=user.id,
+        available_slots=json.dumps([
+            "09:00 - 10:00",
+            "11:00 - 12:00",
+            "15:00 - 16:00"
+        ]),
+        image=data.image or ""
+    )
+
+    db.add(station)
+    commit_or_rollback(db)
+    db.refresh(station)
+    return output_station(station)
+
+
 @app.patch("/api/stations/{sid}/status")
-def station_status(sid:int,d:StatusInput,db:Session=Depends(get_db),u=Depends(current_user)):
-    s=db.query(Station).filter(Station.id==sid).first()
-    if not s: raise HTTPException(404,"Station not found")
-    if u.role!="admin" and (u.role!="host" or s.host_id!=u.id): raise HTTPException(403,"Not your station")
-    if d.status not in ["active","offline"]: raise HTTPException(400,"Invalid status")
-    s.status=d.status; db.commit(); return output_station(s)
+def station_status(
+    sid: int,
+    data: StatusInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    station = db.query(Station).filter(Station.id == sid).first()
+
+    if not station:
+        raise HTTPException(404, "Station not found")
+
+    if user.role == "host" and station.host_id != user.id:
+        raise HTTPException(403, "Not your station")
+
+    if user.role not in ["host", "admin"]:
+        raise HTTPException(403, "Permission denied")
+
+    if data.status not in ["active", "offline"]:
+        raise HTTPException(400, "Invalid station status")
+
+    station.status = data.status
+    commit_or_rollback(db)
+    db.refresh(station)
+    return output_station(station)
+
+
+# -------------------- BOOKINGS --------------------
+
+ACTIVE_BOOKING_STATUSES = [
+    "Pending Host Approval",
+    "Approved",
+    "Confirmed"
+]
+
+
 @app.get("/api/bookings/mine")
-def my_bookings(db:Session=Depends(get_db),u=Depends(current_user)):
-    q=db.query(Booking)
-    if u.role=="driver": q=q.filter(Booking.driver_id==u.id)
-    if u.role=="host": q=q.join(Station).filter(Station.host_id==u.id)
-    return [output_booking(b) for b in q.order_by(Booking.id.desc()).all()]
+def my_bookings(
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    query = db.query(Booking)
+
+    if user.role == "driver":
+        query = query.filter(Booking.driver_id == user.id)
+    elif user.role == "host":
+        query = query.join(Station).filter(Station.host_id == user.id)
+
+    return [
+        output_booking(b)
+        for b in query.order_by(Booking.id.desc()).all()
+    ]
+
+
 @app.post("/api/bookings")
-def add_booking(d:BookingInput,db:Session=Depends(get_db),u=Depends(role("driver"))):
-    s=db.query(Station).filter(Station.id==d.station_id,Station.status=="active").first()
-    if not s: raise HTTPException(404,"Station unavailable")
-    try: day=date.fromisoformat(d.date)
-    except ValueError: raise HTTPException(400,"Invalid date")
-    if day<date.today(): raise HTTPException(400,"Date is in the past")
-    if d.time_slot not in json.loads(s.available_slots or "[]"): raise HTTPException(400,"Invalid slot")
-    conflict=db.query(Booking).filter(Booking.station_id==s.id,Booking.date==d.date,Booking.time_slot==d.time_slot,Booking.status.in_(["Pending Host Approval","Approved","Confirmed","Rescheduled"])).first()
-    if conflict: raise HTTPException(409,"Slot already booked")
-    if u.wallet_balance<s.price: raise HTTPException(400,"Insufficient wallet balance")
-    u.wallet_balance-=s.price
-    b=Booking(station_id=s.id,driver_id=u.id,date=d.date,time_slot=d.time_slot,status="Pending Host Approval",cost=s.price,vehicle=d.vehicle)
-    db.add(b); db.flush(); tx(db,u.id,"booking",-s.price,f"Booking at {s.name}"); db.commit(); db.refresh(b); return output_booking(b)
+def add_booking(
+    data: BookingInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("driver"))
+):
+    station = db.query(Station).filter(
+        Station.id == data.station_id,
+        Station.status == "active"
+    ).first()
+
+    if not station:
+        raise HTTPException(404, "Station unavailable")
+
+    try:
+        selected_date = date.fromisoformat(data.date)
+    except ValueError:
+        raise HTTPException(400, "Invalid booking date")
+
+    if selected_date < date.today():
+        raise HTTPException(400, "Date is in the past")
+
+    slots = json.loads(station.available_slots or "[]")
+
+    if data.time_slot not in slots:
+        raise HTTPException(400, "Invalid time slot")
+
+    conflict = db.query(Booking).filter(
+        Booking.station_id == station.id,
+        Booking.date == data.date,
+        Booking.time_slot == data.time_slot,
+        Booking.status.in_(ACTIVE_BOOKING_STATUSES)
+    ).first()
+
+    if conflict:
+        raise HTTPException(409, "Slot already booked")
+
+    if user.wallet_balance < station.price:
+        raise HTTPException(400, "Insufficient wallet balance")
+
+    user.wallet_balance -= station.price
+
+    booking = Booking(
+        station_id=station.id,
+        driver_id=user.id,
+        date=data.date,
+        time_slot=data.time_slot,
+        status="Pending Host Approval",
+        cost=station.price,
+        vehicle=data.vehicle
+    )
+
+    db.add(booking)
+    db.flush()
+
+    add_transaction(
+        db, user.id, "booking", -station.price,
+        f"Booking at {station.name}"
+    )
+
+    commit_or_rollback(db)
+    db.refresh(booking)
+    return output_booking(booking)
+
+
 @app.patch("/api/bookings/{bid}/status")
-def booking_status(bid:int,d:StatusInput,db:Session=Depends(get_db),u=Depends(current_user)):
-    b=db.query(Booking).filter(Booking.id==bid).first()
-    if not b: raise HTTPException(404,"Booking not found")
-    status=d.status
-    if u.role=="host":
-        if b.station.host_id!=u.id or status not in ["Approved","Declined"]: raise HTTPException(403,"Not allowed")
-        if b.status!="Pending Host Approval": raise HTTPException(409,"Already processed")
-        if status=="Approved":
-            b.station.host.wallet_balance+=b.cost; tx(db,b.station.host_id,"earning",b.cost,f"Booking #{bid} earnings")
-        else:
-            b.driver.wallet_balance+=b.cost; tx(db,b.driver_id,"refund",b.cost,f"Booking #{bid} refund")
-    elif u.role=="driver":
-        if b.driver_id!=u.id or status!="Cancelled": raise HTTPException(403,"Not allowed")
-        b.driver.wallet_balance+=b.cost; tx(db,b.driver_id,"refund",b.cost,f"Booking #{bid} refund")
-    elif u.role!="admin": raise HTTPException(403,"Not allowed")
-    b.status=status; db.commit(); db.refresh(b); return output_booking(b)
+def booking_status(
+    bid: int,
+    data: StatusInput,
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    booking = db.query(Booking).filter(Booking.id == bid).first()
+
+    if not booking:
+        raise HTTPException(404, "Booking not found")
+
+    if booking.status != "Pending Host Approval":
+        raise HTTPException(409, "Booking has already been processed")
+
+    status = data.status
+
+    if user.role == "host":
+        if booking.station.host_id != user.id:
+            raise HTTPException(403, "Not your booking")
+        if status not in ["Approved", "Declined"]:
+            raise HTTPException(400, "Invalid host action")
+
+    elif user.role == "driver":
+        if booking.driver_id != user.id or status != "Cancelled":
+            raise HTTPException(403, "Not allowed")
+
+    elif user.role == "admin":
+        if status not in ["Approved", "Declined"]:
+            raise HTTPException(400, "Invalid admin action")
+
+    else:
+        raise HTTPException(403, "Not allowed")
+
+    if status == "Approved":
+        host = booking.station.host
+        host.wallet_balance += booking.cost
+
+        add_transaction(
+            db, host.id, "earning", booking.cost,
+            f"Booking #{booking.id} earnings"
+        )
+
+    elif status in ["Declined", "Cancelled"]:
+        driver = booking.driver
+        driver.wallet_balance += booking.cost
+
+        add_transaction(
+            db, driver.id, "refund", booking.cost,
+            f"Booking #{booking.id} refund"
+        )
+
+    booking.status = status
+
+    commit_or_rollback(db)
+    db.refresh(booking)
+    return output_booking(booking)
+
+
 @app.patch("/api/bookings/{bid}/reschedule")
-def reschedule(bid:int,d:RescheduleInput,db:Session=Depends(get_db),u=Depends(role("driver"))):
-    b=db.query(Booking).filter(Booking.id==bid,Booking.driver_id==u.id).first()
-    if not b: raise HTTPException(404,"Booking not found")
-    try: day=date.fromisoformat(d.date)
-    except ValueError: raise HTTPException(400,"Invalid date")
-    if day<date.today() or d.time_slot not in json.loads(b.station.available_slots or "[]"): raise HTTPException(400,"Invalid date or slot")
-    conflict=db.query(Booking).filter(Booking.id!=bid,Booking.station_id==b.station_id,Booking.date==d.date,Booking.time_slot==d.time_slot,Booking.status.in_(["Pending Host Approval","Approved","Confirmed","Rescheduled"])).first()
-    if conflict: raise HTTPException(409,"Slot already booked")
-    b.date=d.date; b.time_slot=d.time_slot; b.status="Pending Host Approval"; db.commit(); return output_booking(b)
+def reschedule_booking(
+    bid: int,
+    data: RescheduleInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("driver"))
+):
+    booking = db.query(Booking).filter(
+        Booking.id == bid,
+        Booking.driver_id == user.id
+    ).first()
+
+    if not booking:
+        raise HTTPException(404, "Booking not found")
+
+    # Reschedule only pending bookings. This prevents a host
+    # from receiving the same earning twice after approval.
+    if booking.status != "Pending Host Approval":
+        raise HTTPException(
+            409,
+            "Only pending bookings can be rescheduled"
+        )
+
+    try:
+        selected_date = date.fromisoformat(data.date)
+    except ValueError:
+        raise HTTPException(400, "Invalid date")
+
+    if selected_date < date.today():
+        raise HTTPException(400, "Choose a future date")
+
+    slots = json.loads(booking.station.available_slots or "[]")
+
+    if data.time_slot not in slots:
+        raise HTTPException(400, "Invalid time slot")
+
+    conflict = db.query(Booking).filter(
+        Booking.id != bid,
+        Booking.station_id == booking.station_id,
+        Booking.date == data.date,
+        Booking.time_slot == data.time_slot,
+        Booking.status.in_(ACTIVE_BOOKING_STATUSES)
+    ).first()
+
+    if conflict:
+        raise HTTPException(409, "Slot already booked")
+
+    booking.date = data.date
+    booking.time_slot = data.time_slot
+
+    commit_or_rollback(db)
+    db.refresh(booking)
+    return output_booking(booking)
+
+
+# -------------------- WALLET --------------------
+
 @app.get("/api/wallet")
-def wallet(db:Session=Depends(get_db),u=Depends(current_user)):
-    rows=db.query(Transaction).filter(Transaction.user_id==u.id).order_by(Transaction.id.desc()).all()
-    return {"balance":u.wallet_balance,"transactions":[{"id":t.id,"type":t.transaction_type,"amount":t.amount,"description":t.description,"status":t.status,"date":t.created_at.isoformat() if t.created_at else ""} for t in rows]}
+def wallet(
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    rows = db.query(Transaction).filter(
+        Transaction.user_id == user.id
+    ).order_by(Transaction.id.desc()).all()
+
+    return {
+        "balance": user.wallet_balance,
+        "transactions": [
+            {
+                "id": t.id,
+                "type": t.transaction_type,
+                "amount": t.amount,
+                "description": t.description,
+                "status": t.status,
+                "date": t.created_at.isoformat() if t.created_at else ""
+            }
+            for t in rows
+        ]
+    }
+
+
 @app.post("/api/wallet/topup")
-def topup(d:TopUpInput,db:Session=Depends(get_db),u=Depends(role("driver"))):
-    u.wallet_balance+=d.amount; tx(db,u.id,"topup",d.amount,"Demo wallet top-up"); db.commit(); return {"balance":u.wallet_balance}
+def topup(
+    data: TopUpInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("driver"))
+):
+    user.wallet_balance += data.amount
+
+    add_transaction(
+        db, user.id, "topup", data.amount,
+        "Demo wallet top-up"
+    )
+
+    commit_or_rollback(db)
+    return {"balance": user.wallet_balance}
+
+
 @app.post("/api/wallet/withdraw")
-def withdraw(d:WithdrawalInput,db:Session=Depends(get_db),u=Depends(role("host"))):
-    if d.amount>u.wallet_balance: raise HTTPException(400,"Insufficient balance")
-    u.wallet_balance-=d.amount; tx(db,u.id,"withdrawal",-d.amount,"Demo withdrawal"); db.commit(); return {"balance":u.wallet_balance}
+def withdraw(
+    data: WithdrawalInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("host"))
+):
+    if data.amount > user.wallet_balance:
+        raise HTTPException(400, "Insufficient balance")
+
+    user.wallet_balance -= data.amount
+
+    add_transaction(
+        db, user.id, "withdrawal", -data.amount,
+        "Demo withdrawal - no real UPI transfer"
+    )
+
+    commit_or_rollback(db)
+    return {"balance": user.wallet_balance}
+
+
 @app.get("/api/host/earnings")
-def earnings(db:Session=Depends(get_db),u=Depends(role("host"))):
-    rows=db.query(Booking).join(Station).filter(Station.host_id==u.id,Booking.status.in_(["Approved","Confirmed"])).all()
-    return {"balance":u.wallet_balance,"total_bookings":len(rows),"total_earnings":sum(b.cost for b in rows)}
+def earnings(
+    db: Session = Depends(get_db),
+    user=Depends(role("host"))
+):
+    approved = db.query(Booking).join(Station).filter(
+        Station.host_id == user.id,
+        Booking.status.in_(["Approved", "Confirmed"])
+    ).all()
+
+    return {
+        "balance": user.wallet_balance,
+        "total_bookings": len(approved),
+        "total_earnings": sum(b.cost for b in approved)
+    }
+
+
+# -------------------- KYC --------------------
+
 @app.get("/api/kyc")
-def kyc_list(db:Session=Depends(get_db),u=Depends(current_user)):
-    q=db.query(KYCRequest)
-    if u.role=="host": q=q.filter(KYCRequest.host_id==u.id)
-    elif u.role!="admin": raise HTTPException(403,"Not allowed")
-    result=[]
-    for k in q.all():
-        h=db.query(User).filter(User.id==k.host_id).first()
-        result.append({"id":f"kyc-{k.id}","db_id":k.id,"hostName":h.name if h else "","email":h.email if h else "","propertyType":k.property_type,"documentType":k.document_type,"date":k.submitted_at.date().isoformat(),"status":k.status})
+def kyc_list(
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    query = db.query(KYCRequest)
+
+    if user.role == "host":
+        query = query.filter(KYCRequest.host_id == user.id)
+    elif user.role != "admin":
+        raise HTTPException(403, "Not allowed")
+
+    result = []
+
+    for item in query.order_by(KYCRequest.id.desc()).all():
+        host = db.query(User).filter(
+            User.id == item.host_id
+        ).first()
+
+        result.append({
+            "id": f"kyc-{item.id}",
+            "db_id": item.id,
+            "hostName": host.name if host else "",
+            "email": host.email if host else "",
+            "propertyType": item.property_type,
+            "documentType": item.document_type,
+            "date": item.submitted_at.date().isoformat(),
+            "status": item.status
+        })
+
     return result
+
+
 @app.post("/api/kyc")
-def kyc_submit(d:KYCInput,db:Session=Depends(get_db),u=Depends(role("host"))):
-    k=KYCRequest(host_id=u.id,property_type=d.property_type,document_type=d.document_type,status="pending"); db.add(k); db.commit(); db.refresh(k); return {"id":f"kyc-{k.id}","db_id":k.id,"status":k.status}
+def kyc_submit(
+    data: KYCInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("host"))
+):
+    item = KYCRequest(
+        host_id=user.id,
+        property_type=data.property_type,
+        document_type=data.document_type,
+        status="pending"
+    )
+
+    db.add(item)
+    commit_or_rollback(db)
+    db.refresh(item)
+
+    return {
+        "id": f"kyc-{item.id}",
+        "db_id": item.id,
+        "status": item.status
+    }
+
+
 @app.patch("/api/kyc/{kid}")
-def kyc_review(kid:int,d:StatusInput,db:Session=Depends(get_db),u=Depends(role("admin"))):
-    if d.status not in ["approved","rejected"]: raise HTTPException(400,"Invalid KYC status")
-    k=db.query(KYCRequest).filter(KYCRequest.id==kid).first()
-    if not k: raise HTTPException(404,"KYC not found")
-    k.status=d.status; db.commit(); return {"status":k.status}
+def kyc_review(
+    kid: int,
+    data: StatusInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    if data.status not in ["approved", "rejected"]:
+        raise HTTPException(400, "Invalid KYC status")
+
+    item = db.query(KYCRequest).filter(
+        KYCRequest.id == kid
+    ).first()
+
+    if not item:
+        raise HTTPException(404, "KYC not found")
+
+    if item.status != "pending":
+        raise HTTPException(409, "KYC request already reviewed")
+
+    item.status = data.status
+    commit_or_rollback(db)
+
+    return {"status": item.status}
+
+
+# -------------------- ADMIN --------------------
+
 @app.get("/api/admin/users")
-def admin_users(db:Session=Depends(get_db),u=Depends(role("admin"))): return [output_user(x) for x in db.query(User).all()]
+def admin_users(
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    return [output_user(x) for x in db.query(User).all()]
+
+
 @app.patch("/api/admin/users/{uid}/status")
-def user_status(uid:int,d:StatusInput,db:Session=Depends(get_db),u=Depends(role("admin"))):
-    target=db.query(User).filter(User.id==uid).first()
-    if not target or target.role=="admin": raise HTTPException(404,"User not found or protected")
-    if d.status not in ["active","suspended"]: raise HTTPException(400,"Invalid status")
-    target.status=d.status; db.commit(); return output_user(target)
+def user_status(
+    uid: int,
+    data: StatusInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    target = db.query(User).filter(User.id == uid).first()
+
+    if not target or target.role == "admin":
+        raise HTTPException(404, "User not found or protected")
+
+    if data.status not in ["active", "suspended"]:
+        raise HTTPException(400, "Invalid status")
+
+    target.status = data.status
+    commit_or_rollback(db)
+    return output_user(target)
+
+
 @app.get("/api/admin/stations")
-def admin_stations(db:Session=Depends(get_db),u=Depends(role("admin"))): return [output_station(s) for s in db.query(Station).all()]
+def admin_stations(
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    return [output_station(s) for s in db.query(Station).all()]
+
+
+@app.get("/api/admin/bookings")
+def admin_bookings(
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    rows = db.query(Booking).order_by(
+        Booking.created_at.desc()
+    ).all()
+
+    return [output_booking(b) for b in rows]
+
+
 @app.get("/api/admin/dashboard")
-def admin_dashboard(db:Session=Depends(get_db),u=Depends(role("admin"))):
-    return {"users":db.query(User).count(),"drivers":db.query(User).filter(User.role=="driver").count(),"hosts":db.query(User).filter(User.role=="host").count(),"stations":db.query(Station).count(),"bookings":db.query(Booking).count(),"pending_kyc":db.query(KYCRequest).filter(KYCRequest.status=="pending").count()}
+def admin_dashboard(
+    db: Session = Depends(get_db),
+    user=Depends(role("admin"))
+):
+    return {
+        "users": db.query(User).count(),
+        "drivers": db.query(User).filter(User.role == "driver").count(),
+        "hosts": db.query(User).filter(User.role == "host").count(),
+        "stations": db.query(Station).count(),
+        "bookings": db.query(Booking).count(),
+        "pending_kyc": db.query(KYCRequest).filter(
+            KYCRequest.status == "pending"
+        ).count(),
+        "reviews": db.query(Review).count()
+    }
+
+
+# -------------------- REVIEWS --------------------
+
+@app.get("/api/reviews/mine")
+def my_reviews(
+    db: Session = Depends(get_db),
+    user=Depends(role("driver"))
+):
+    rows = db.query(Review).filter(
+        Review.driver_id == user.id
+    ).order_by(Review.id.desc()).all()
+
+    return [
+        {
+            "id": r.id,
+            "booking_id": r.booking_id,
+            "station_id": r.station_id,
+            "rating": r.rating,
+            "comment": r.comment,
+            "created_at": r.created_at.isoformat()
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/stations/{sid}/reviews")
+def station_reviews(
+    sid: int,
+    db: Session = Depends(get_db)
+):
+    rows = db.query(Review).filter(
+        Review.station_id == sid
+    ).order_by(Review.id.desc()).all()
+
+    return [
+        {
+            "id": r.id,
+            "driver_name": r.driver.name,
+            "rating": r.rating,
+            "comment": r.comment,
+            "created_at": r.created_at.isoformat()
+        }
+        for r in rows
+    ]
+
+
+@app.post("/api/bookings/{bid}/reviews")
+def create_review(
+    bid: int,
+    data: ReviewInput,
+    db: Session = Depends(get_db),
+    user=Depends(role("driver"))
+):
+    booking = db.query(Booking).filter(
+        Booking.id == bid,
+        Booking.driver_id == user.id
+    ).first()
+
+    if not booking:
+        raise HTTPException(404, "Booking not found")
+
+    if booking.status not in ["Approved", "Confirmed"]:
+        raise HTTPException(
+            400,
+            "Only approved bookings can be reviewed"
+        )
+
+    if booking.review:
+        raise HTTPException(409, "You already reviewed this booking")
+
+    review = Review(
+        booking_id=booking.id,
+        station_id=booking.station_id,
+        driver_id=user.id,
+        rating=data.rating,
+        comment=data.comment.strip()
+    )
+
+    db.add(review)
+
+    station = booking.station
+    old_count = station.reviews or 0
+    old_rating = station.rating or 0.0
+    station.rating = (
+        (old_rating * old_count + data.rating) / (old_count + 1)
+    )
+    station.reviews = old_count + 1
+
+    try:
+        db.commit()
+        db.refresh(review)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "You already reviewed this booking")
+    except Exception:
+        db.rollback()
+        raise HTTPException(500, "Could not save review")
+
+    return {
+        "id": review.id,
+        "booking_id": review.booking_id,
+        "station_id": review.station_id,
+        "rating": review.rating,
+        "comment": review.comment
+    }
+
+
+# -------------------- AI CHATBOT --------------------
+
+@app.post("/api/chat")
+def voltbot(
+    data: ChatInput,
+    user=Depends(current_user)
+):
+    api_key = os.getenv("OPENAI_API_KEY")
+
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="VoltBot AI is not configured. Add OPENAI_API_KEY to backend/.env."
+        )
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, timeout=30.0)
+
+        response = client.responses.create(
+            model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+            instructions=(
+                "You are VoltBot, the helpful AI assistant for VoltShare, "
+                "a peer-to-peer EV charging platform in Bengaluru, India. "
+                f"The current user role is {user.role}. "
+                "Explain station discovery, EV connectors, charging power, "
+                "bookings, wallet history, host earnings, KYC and account "
+                "navigation in simple language. Never claim to have made a "
+                "booking, changed a wallet, approved a request, or transferred "
+                "money. Never ask for passwords, tokens, API keys or payment "
+                "credentials. Do not disclose another user's private data. "
+                "Keep answers concise and friendly."
+            ),
+            input=data.message
+        )
+
+        return {"reply": response.output_text}
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="VoltBot is temporarily unavailable. Please try again."
+        )
