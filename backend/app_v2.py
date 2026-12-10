@@ -22,6 +22,12 @@ from auth import (
     hash_password, verify_password,
     create_access_token, decode_access_token
 )
+from schemas import (
+    LoginInput, RegisterInput, AdminHostInput,
+    StationInput, BookingInput, RescheduleInput,
+    StatusInput, TopUpInput, WithdrawalInput,
+    KYCInput, ReviewInput, ChatInput
+)
 
 load_dotenv()
 
@@ -107,6 +113,34 @@ def seed_demo_data(db: Session):
 
     db.commit()
 
+    aarav = db.query(User).filter(
+        User.email == "aarav.host@voltshare.in"
+    ).first()
+
+    
+    # Automatically approve KYC for the pre-created Aarav host account
+    aarav = db.query(User).filter(
+        User.email == "aarav.host@voltshare.in"
+    ).first()
+
+    if aarav:
+        aarav_kyc = db.query(KYCRequest).filter(
+            KYCRequest.host_id == aarav.id
+        ).first()
+
+        if aarav_kyc:
+            aarav_kyc.status = "approved"
+        else:
+            db.add(KYCRequest(
+                host_id=aarav.id,
+                property_type="Residential",
+                document_type="Aadhaar",
+                status="approved"
+            ))
+
+        db.commit()
+
+
     if db.query(Station).count() == 0:
         aarav = db.query(User).filter(
             User.email == "aarav.host@voltshare.in"
@@ -164,6 +198,30 @@ def seed_demo_data(db: Session):
 
         db.commit()
 
+def host_kyc_approved(db: Session, host_id: int) -> bool:
+    latest_request = (
+        db.query(KYCRequest)
+        .filter(KYCRequest.host_id == host_id)
+        .order_by(KYCRequest.id.desc())
+        .first()
+    )
+
+    return bool(
+        latest_request and latest_request.status == "approved"
+    )
+
+def host_kyc_approved(db: Session, host_id: int) -> bool:
+    latest_kyc = (
+        db.query(KYCRequest)
+        .filter(KYCRequest.host_id == host_id)
+        .order_by(KYCRequest.id.desc())
+        .first()
+    )
+
+    return bool(
+        latest_kyc and latest_kyc.status.lower() == "approved"
+    )
+
 
 # -------------------- AUTHENTICATION --------------------
 
@@ -187,6 +245,12 @@ def current_user(
 
     if user.status != "active":
         raise HTTPException(status_code=403, detail="Account suspended")
+    
+    if user.role == "host" and not host_kyc_approved(db, user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Host portal access is locked until KYC approval."
+        )
 
     return user
 
@@ -300,8 +364,8 @@ def register(data: RegisterInput, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "Email already registered")
 
-    user = User(
-        name=data.name,
+        user = User(
+        name=data.name.strip(),
         email=email,
         password_hash=hash_password(data.password),
         role=data.role,
@@ -310,8 +374,25 @@ def register(data: RegisterInput, db: Session = Depends(get_db)):
     )
 
     db.add(user)
+    db.flush()
+
+    # Every newly registered host starts with pending KYC.
+    if data.role == "host":
+        db.add(KYCRequest(
+            host_id=user.id,
+            property_type=data.property_type or "Not provided",
+            document_type=data.document_type or "Not provided",
+            status="pending"
+        ))
+
     commit_or_rollback(db)
     db.refresh(user)
+
+    return {
+        "access_token": create_access_token(user.id, user.role),
+        "token_type": "bearer",
+        "user": output_user(user)
+    }
 
     return {
         "access_token": create_access_token(user.id, user.role),
@@ -334,6 +415,12 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
 
     if user.status != "active":
         raise HTTPException(403, "Account suspended")
+
+    if user.role == "host" and not host_kyc_approved(db, user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Your KYC is not approved yet. You cannot access the Host Portal until the administrator approves it."
+        )
 
     return {
         "access_token": create_access_token(user.id, user.role),
@@ -393,6 +480,11 @@ def add_station(
         ]),
         image=data.image or ""
     )
+    if not host_kyc_approved(db, user.id):
+        raise HTTPException(
+            403,
+            "Your KYC must be approved before adding charging stations."
+        )
 
     db.add(station)
     commit_or_rollback(db)
@@ -487,6 +579,14 @@ def add_booking(
         Booking.time_slot == data.time_slot,
         Booking.status.in_(ACTIVE_BOOKING_STATUSES)
     ).first()
+    if station.host.status != "active":
+        raise HTTPException(403, "This host account is suspended")
+
+    if not host_kyc_approved(db, station.host_id):
+        raise HTTPException(
+            403,
+            "This charging station is awaiting host KYC approval."
+        )
 
     if conflict:
         raise HTTPException(409, "Slot already booked")
@@ -539,6 +639,17 @@ def booking_status(
     if user.role == "host":
         if booking.station.host_id != user.id:
             raise HTTPException(403, "Not your booking")
+        if status not in ["Approved", "Declined"]:
+            raise HTTPException(400, "Invalid host action")
+        if booking.station.host_id != user.id:
+            raise HTTPException(403, "Not your booking")
+
+        if not host_kyc_approved(db, user.id):
+            raise HTTPException(
+                403,
+                "Your KYC must be approved by the admin before accepting bookings."
+            )
+
         if status not in ["Approved", "Declined"]:
             raise HTTPException(400, "Invalid host action")
 
@@ -807,6 +918,44 @@ def admin_users(
     user=Depends(role("admin"))
 ):
     return [output_user(x) for x in db.query(User).all()]
+
+@app.post("/api/admin/hosts")
+def admin_create_host(
+    data: AdminHostInput,
+    db: Session = Depends(get_db),
+    admin=Depends(role("admin"))
+):
+    email = data.email.lower()
+
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(409, "Email already registered")
+
+    host = User(
+        name=data.name.strip(),
+        email=email,
+        password_hash=hash_password(data.password),
+        role="host",
+        status="active",
+        wallet_balance=0.0
+    )
+
+    db.add(host)
+    db.flush()
+
+    db.add(KYCRequest(
+        host_id=host.id,
+        property_type=data.property_type,
+        document_type=data.document_type,
+        status="pending"
+    ))
+
+    commit_or_rollback(db)
+    db.refresh(host)
+
+    return {
+        "message": "Host account created. KYC approval is pending.",
+        "user": output_user(host)
+    }
 
 
 @app.patch("/api/admin/users/{uid}/status")

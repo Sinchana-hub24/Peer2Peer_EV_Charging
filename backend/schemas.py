@@ -1,7 +1,20 @@
 
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
+from typing import Optional
 
+# Add these optional fields inside the existing RegisterInput class:
+property_type: Optional[str] = None
+document_type: Optional[str] = None
+
+
+# Add this new class at the bottom:
+class AdminHostInput(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    property_type: str = Field(min_length=2, max_length=150)
+    document_type: str = Field(min_length=2, max_length=150)
 
 class LoginInput(BaseModel):
     email: EmailStr

@@ -27,6 +27,8 @@ import {
   getMyReviews,
   submitReview,
   askVoltBot,
+  registerUser,
+  createAdminHost,
   getArrayResponse
 } from './api';
 import {
@@ -180,6 +182,18 @@ const INITIAL_KYC_REQUESTS = [
 
 export default function App() {
   // Navigation & User Context
+  const [authMode, setAuthMode] = useState("login");
+  const [registerName, setRegisterName] = useState("");
+  const [registerPropertyType, setRegisterPropertyType] = useState("");
+  const [registerDocumentType, setRegisterDocumentType] = useState("");
+
+  const [newHost, setNewHost] = useState({
+    name: "",
+    email: "",
+    password: "",
+    property_type: "",
+    document_type: ""
+  });
   const [currentUser, setCurrentUser] = useState(null); // null when logged out
   const [publicTab, setPublicTab] = useState('home'); // 'home' | 'explore' | 'how-it-works' | 'hosts' | 'community'
   const [activeTab, setActiveTab] = useState('dashboard'); // internal role tab
@@ -294,18 +308,24 @@ export default function App() {
 
     try {
       if (roleOverride === 'driver') {
-        const [stationData, bookingData, walletData, reviewData] =
-          await Promise.all([
-            getStations(),
-            getMyBookings(),
-            getWallet(),
-            getMyReviews()
-          ]);
+                const [
+          stationData,
+          bookingData,
+          walletData,
+          earningData,
+          hostKycData
+        ] = await Promise.all([
+          getMyStations(),
+          getMyBookings(),
+          getWallet(),
+          getHostEarnings(),
+          getKYCRequests()
+        ]);
 
         setStations(normalizeStations(stationData));
         setBookings(normalizeBookings(bookingData));
-        setDriverWallet(Number(walletData.balance ?? 0));
-        setMyReviews(getArrayResponse(reviewData));
+        setHostEarnings(Number(earningData.balance ?? walletData.balance ?? 0));
+        setKycRequests(getArrayResponse(hostKycData));
       }
 
       if (roleOverride === 'host') {
@@ -460,6 +480,78 @@ export default function App() {
       setLoginLoading(false);
     }
   };
+  const handleRegisterSubmit = async (e) => {
+  e.preventDefault();
+  setAuthError("");
+  setLoginLoading(true);
+
+  try {
+    const payload = {
+      name: registerName.trim(),
+      email: authEmail.trim(),
+      password: authPassword,
+      role: authRoleTab
+    };
+
+    if (authRoleTab === "host") {
+      payload.property_type = registerPropertyType.trim();
+      payload.document_type = registerDocumentType.trim();
+
+      if (!payload.property_type || !payload.document_type) {
+        throw new Error("Hosts must provide property and document details.");
+      }
+    }
+
+    const result = await registerUser(payload);
+    const user = result.user;
+
+    setCurrentUser({
+      id: user.id,
+      db_id: user.db_id ?? user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role
+    });
+
+    setActiveTab(user.role === "host" ? "stations" : "explore");
+
+    await loadRoleData(user.role);
+
+    setAuthModalOpen(false);
+    setAuthMode("login");
+    setAuthPassword("");
+    showToast(
+      user.role === "host"
+        ? "Account created. Please wait for admin KYC approval."
+        : "Your VoltShare account has been created!"
+    );
+  } catch (error) {
+    clearToken();
+    setAuthError(error.message || "Registration failed.");
+  } finally {
+    setLoginLoading(false);
+  }
+};
+
+const handleCreateHost = async (e) => {
+  e.preventDefault();
+
+  try {
+    await createAdminHost(newHost);
+    setNewHost({
+      name: "",
+      email: "",
+      password: "",
+      property_type: "",
+      document_type: ""
+    });
+
+    await loadRoleData("admin");
+    showToast("Host account created. KYC is now pending approval.");
+  } catch (error) {
+    showToast(error.message || "Could not create host account.", "error");
+  }
+};
 
   const handleLogout = () => {
     clearToken();
@@ -991,7 +1083,18 @@ export default function App() {
                       </div>
                       <div className="p-6 space-y-4">
                         <div>
-                          <h3 className="font-bold text-lg text-[#F4F6F0]">{st.name}</h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-bold text-lg text-[#F4F6F0]">
+                            {st.name}
+                          </h3>
+
+                          <span className="text-xs text-[#D9FF54] font-mono">
+                            ★ {Number(st.rating || 0).toFixed(1)}
+                            <span className="text-[#A3B3AA]">
+                              {" "}({st.reviews || 0} reviews)
+                            </span>
+                          </span>
+                        </div>
                           <p className="text-xs text-[#A3B3AA] flex items-center gap-1 mt-1">
                             <MapPin className="w-3.5 h-3.5 shrink-0" /> {st.address}
                           </p>
@@ -1696,6 +1799,63 @@ export default function App() {
                   {activeTab === 'users' && (
                     <div className="space-y-6">
                       <h2 className="text-2xl font-black text-[#F4F6F0]">PLATFORM USER MANAGEMENT</h2>
+                      <div className="border border-[#2D3F36] bg-[#16201C] p-5 space-y-4">
+                        <h3 className="font-bold text-[#D9FF54]">
+                          CREATE HOST ACCOUNT
+                        </h3>
+
+                        <form onSubmit={handleCreateHost} className="grid md:grid-cols-2 gap-3">
+                          <input
+                            required
+                            placeholder="Host full name"
+                            value={newHost.name}
+                            onChange={e => setNewHost({...newHost, name: e.target.value})}
+                            className="bg-[#111916] border border-[#2D3F36] p-3 text-sm"
+                          />
+
+                          <input
+                            required
+                            type="email"
+                            placeholder="Host email"
+                            value={newHost.email}
+                            onChange={e => setNewHost({...newHost, email: e.target.value})}
+                            className="bg-[#111916] border border-[#2D3F36] p-3 text-sm"
+                          />
+
+                          <input
+                            required
+                            minLength={8}
+                            type="password"
+                            placeholder="Temporary password (8+ characters)"
+                            value={newHost.password}
+                            onChange={e => setNewHost({...newHost, password: e.target.value})}
+                            className="bg-[#111916] border border-[#2D3F36] p-3 text-sm"
+                          />
+
+                          <input
+                            required
+                            placeholder="Property type"
+                            value={newHost.property_type}
+                            onChange={e => setNewHost({...newHost, property_type: e.target.value})}
+                            className="bg-[#111916] border border-[#2D3F36] p-3 text-sm"
+                          />
+
+                          <input
+                            required
+                            placeholder="KYC document type"
+                            value={newHost.document_type}
+                            onChange={e => setNewHost({...newHost, document_type: e.target.value})}
+                            className="bg-[#111916] border border-[#2D3F36] p-3 text-sm"
+                          />
+
+                          <button
+                            type="submit"
+                            className="bg-[#D9FF54] text-[#111916] font-bold p-3 text-sm"
+                          >
+                            CREATE HOST & SEND FOR KYC
+                          </button>
+                        </form>
+                      </div>
                       <div className="bg-[#16201C] border border-[#2D3F36] overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
@@ -1809,37 +1969,63 @@ export default function App() {
             </button>
 
             <div className="space-y-1">
-              <h3 className="text-xl font-black text-[#F4F6F0]">SIGN IN TO VOLTSHARE</h3>
+              <h3 className="text-xl font-black text-[#F4F6F0]">
+                {authMode === "register"
+                  ? "CREATE YOUR VOLTSHARE ACCOUNT"
+                  : "SIGN IN TO VOLTSHARE"}
+              </h3>
               <p className="text-xs text-[#A3B3AA]">Select your portal role to continue</p>
             </div>
-
+            
             {/* Role Tabs */}
             <div className="grid grid-cols-3 gap-1 bg-[#111916] p-1 border border-[#2D3F36]">
-              <button
-                onClick={() => { setAuthRoleTab('driver'); setAuthError(''); }}
-                className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'driver' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
+              {["driver", "host", "admin"].map(role => (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => {
+                    setAuthRoleTab(role);
+                    setAuthError("");
+                  }}
+                  className={`py-2 text-xs font-mono uppercase tracking-wider ${
+                    authRoleTab === role
+                      ? "bg-[#D9FF54] text-[#111916] font-bold"
+                      : "text-[#A3B3AA] hover:text-[#F4F6F0]"
                   }`}
-              >
-                Driver
-              </button>
-              <button
-                onClick={() => { setAuthRoleTab('host'); setAuthError(''); }}
-                className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'host' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
-                  }`}
-              >
-                Host
-              </button>
-              <button
-                onClick={() => { setAuthRoleTab('admin'); setAuthError(''); }}
-                className={`py-2 text-xs font-mono uppercase tracking-wider ${authRoleTab === 'admin' ? 'bg-[#D9FF54] text-[#111916] font-bold' : 'text-[#A3B3AA] hover:text-[#F4F6F0]'
-                  }`}
-              >
-                Admin
-              </button>
+                >
+                  {role}
+                </button>
+              ))}
             </div>
 
+
             {/* Real Login Form */}
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form
+              onSubmit={
+                authMode === "register"
+                  ? handleRegisterSubmit
+                  : handleLoginSubmit
+              }
+              className="space-y-4"
+            >
+
+              {authMode === "register" && (
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-[#A3B3AA] uppercase">
+                    Full Name
+                  </label>
+
+                  <input
+                    type="text"
+                    required
+                    value={registerName}
+                    onChange={e => setRegisterName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full bg-[#111916] border border-[#2D3F36] px-3 py-2 text-xs text-[#F4F6F0]"
+                  />
+                </div>
+              )}
+
               <div className="space-y-1">
                 <label className="text-[10px] font-mono text-[#A3B3AA] uppercase">Email Address</label>
                 <input
@@ -1860,6 +2046,41 @@ export default function App() {
                   className="w-full bg-[#111916] border border-[#2D3F36] px-3 py-2 text-xs text-[#F4F6F0] focus:border-[#D9FF54] outline-none"
                 />
               </div>
+
+{authMode === "register" && authRoleTab === "host" && (
+  <>
+    <div className="space-y-1">
+      <label className="text-[10px] font-mono text-[#A3B3AA] uppercase">
+        Property Type
+      </label>
+
+      <input
+        type="text"
+        required
+        value={registerPropertyType}
+        onChange={e => setRegisterPropertyType(e.target.value)}
+        placeholder="Residential / Commercial"
+        className="w-full bg-[#111916] border border-[#2D3F36] px-3 py-2 text-xs text-[#F4F6F0]"
+      />
+    </div>
+
+    <div className="space-y-1">
+      <label className="text-[10px] font-mono text-[#A3B3AA] uppercase">
+        KYC Document Type
+      </label>
+
+      <input
+        type="text"
+        required
+        value={registerDocumentType}
+        onChange={e => setRegisterDocumentType(e.target.value)}
+        placeholder="Aadhaar / Electricity Bill / Trade License"
+        className="w-full bg-[#111916] border border-[#2D3F36] px-3 py-2 text-xs text-[#F4F6F0]"
+      />
+    </div>
+  </>
+)}
+
               {authError && (
                 <div className="p-3 border border-red-500 bg-red-950/40 text-red-300 text-xs" role="alert">
                   {authError}
@@ -1870,9 +2091,33 @@ export default function App() {
                 disabled={loginLoading}
                 className="w-full py-3 bg-[#D9FF54] text-[#111916] font-bold text-xs uppercase tracking-wider hover:bg-[#c8f03e] transition-colors disabled:opacity-50"
               >
-                {loginLoading ? 'AUTHENTICATING...' : `Authenticate as ${authRoleTab.toUpperCase()} >`}
+                {loginLoading
+  ? "PLEASE WAIT..."
+  : authMode === "register"
+    ? "CREATE ACCOUNT >"
+    : `AUTHENTICATE AS ${authRoleTab.toUpperCase()} >`}
               </button>
             </form>
+
+{authRoleTab !== "admin" && (
+  <button
+    type="button"
+    onClick={() => {
+      setAuthMode(
+        authMode === "login" ? "register" : "login"
+      );
+
+      setAuthError("");
+      setAuthPassword("");
+    }}
+    className="w-full text-center text-xs text-[#D9FF54] underline hover:text-white"
+  >
+    {authMode === "login"
+      ? "New to VoltShare? Create an account"
+      : "Already have an account? Sign in"}
+  </button>
+)}
+
           </div>
         </div>
       )}

@@ -197,3 +197,24 @@ export function getArrayResponse(data) {
   if (Array.isArray(data?.data)) return data.data;
   return [];
 }
+
+export function registerUser(data) {
+  return apiRequest("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(data)
+  }).then(result => {
+    if (!result.access_token) {
+      throw new Error("Registration did not return an access token");
+    }
+
+    saveToken(result.access_token);
+    return result;
+  });
+}
+
+export function createAdminHost(data) {
+  return apiRequest("/api/admin/hosts", {
+    method: "POST",
+    body: JSON.stringify(data)
+  });
+}
