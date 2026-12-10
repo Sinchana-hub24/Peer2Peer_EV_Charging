@@ -307,26 +307,19 @@ export default function App() {
       });
 
     try {
-      if (roleOverride === 'driver') {
-                const [
-          stationData,
-          bookingData,
-          walletData,
-          earningData,
-          hostKycData
-        ] = await Promise.all([
-          getMyStations(),
-          getMyBookings(),
-          getWallet(),
-          getHostEarnings(),
-          getKYCRequests()
-        ]);
+      
+        if (roleOverride === 'driver') {
+          const [stationData, bookingData, walletData] =
+            await Promise.all([
+              getStations(),
+              getMyBookings(),
+              getWallet()
+            ]);
 
-        setStations(normalizeStations(stationData));
-        setBookings(normalizeBookings(bookingData));
-        setHostEarnings(Number(earningData.balance ?? walletData.balance ?? 0));
-        setKycRequests(getArrayResponse(hostKycData));
-      }
+          setStations(normalizeStations(stationData));
+          setBookings(normalizeBookings(bookingData));
+          setDriverWallet(Number(walletData.balance ?? 0));
+        }
 
       if (roleOverride === 'host') {
         const [stationData, bookingData, walletData, earningData] =

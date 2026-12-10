@@ -270,10 +270,16 @@ def current_user(
 
     if user.status != "active":
         raise HTTPException(status_code=403, detail="Account suspended")
-    
+
+    # Block hosts whose KYC is not approved from accessing the portal.
+    if user.role == "host" and not host_kyc_approved(db, user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Your KYC is not approved. Host Portal access is locked."
+        )
 
     return user
-
+    
 
 
 def role(*allowed_roles):
@@ -446,7 +452,11 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
 
     if user.status != "active":
         raise HTTPException(403, "Account suspended")
-
+    if user.role == "host" and not host_kyc_approved(db, user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Your KYC is not approved. Host Portal access is locked."
+        )
 
 
     return {
@@ -1259,56 +1269,128 @@ def create_review(
     }
 
 
-# -------------------- AI CHATBOT --------------------
 
+# -------------------- AI CHATBOT --------------------
 
 @app.post("/api/chat")
 def voltbot(
     data: ChatInput,
-    user=Depends(current_user)
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
 ):
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="VoltBot AI is not configured. Add GEMINI_API_KEY to backend/.env."
+            detail="VoltBot is not configured. Add GEMINI_API_KEY to backend/.env."
         )
 
     try:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=api_key)
-
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-            contents=data.message,
-            config=types.GenerateContentConfig(
-                system_instruction=(
-                    "You are VoltBot, the helpful AI assistant for VoltShare, "
-                    "a peer-to-peer EV charging platform in Bengaluru, India. "
-                    f"The current user role is {user.role}. "
-                    "Explain station discovery, EV connectors, charging power, "
-                    "bookings, wallet history, host earnings, KYC and account "
-                    "navigation in simple language. Never claim to have made a "
-                    "booking, changed a wallet, approved a request, or transferred "
-                    "money. Never ask for passwords, tokens, API keys or payment "
-                    "credentials. Do not disclose another user's private data. "
-                    "Keep answers concise and friendly."
-                ),
-                temperature=0.4,
-            ),
+        # Get real charging station information from the database.
+        stations = (
+            db.query(Station)
+            .filter(Station.status == "active")
+            .limit(30)
+            .all()
         )
 
+        if stations:
+            station_context = "\n".join(
+                [
+                    f"""
+                    Station: {station.name}
+                    Address: {station.address}
+                    Charging power: {station.power}
+                    Connector: {station.connector}
+                    Price: Rs. {station.price} per kWh
+                    Rating: {station.rating}/5
+                    Reviews: {station.reviews}
+                    """
+                    for station in stations
+                ]
+            )
+        else:
+            station_context = "No active charging stations are currently listed."
+
+        client = genai.Client(api_key=api_key)
+
+        system_prompt = f"""
+You are VoltBot, the official AI assistant for VoltShare.
+
+VoltShare is a peer-to-peer EV charging platform based in Bengaluru, India.
+
+CURRENT USER ROLE:
+{user.role}
+
+LIVE CHARGING STATION DATA FROM THE VOLTSHARE DATABASE:
+{station_context}
+
+YOUR RESPONSIBILITIES:
+
+1. Help drivers find and compare charging stations.
+2. Explain charging connectors and charging power.
+3. Explain how to book and reschedule charging slots.
+4. Explain wallet balances and booking payments.
+5. Help hosts understand station management and earnings.
+6. Explain host KYC verification.
+7. Guide administrators through platform features.
+8. Answer general EV charging questions.
+
+IMPORTANT RULES:
+
+- Use the supplied station data when answering station questions.
+- Never invent station names, prices, ratings or addresses.
+- If a station is not in the supplied data, say that you cannot find it.
+- You may compare stations using their actual ratings and prices.
+- You can give general guidance about approximate travel distances,
+  but do not pretend to have live maps, GPS or traffic information.
+- Never claim that you have created a booking or changed a wallet.
+- Never approve KYC or change account information.
+- Never ask for passwords, API keys or payment credentials.
+- Never reveal another user's private information.
+- If you do not know an answer, say so honestly.
+
+Keep answers friendly, useful and concise.
+Use simple language suitable for new EV users.
+"""
+
+        response = client.models.generate_content(
+            model=os.getenv(
+                "GEMINI_MODEL",
+                "gemini-3.5-flash-lite"
+            ),
+            contents=data.message,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.4,
+                max_output_tokens=700
+            )
+        )
+
+        reply = response.text
+
+        if not reply:
+            raise RuntimeError("Gemini returned an empty response.")
+
         return {
-            "reply": response.text or "I could not generate a response."
+            "reply": reply,
+            "model": os.getenv(
+                "GEMINI_MODEL",
+                "gemini-3.5-flash-lite"
+            )
         }
 
     except HTTPException:
         raise
-    except Exception as e:
+
+    except Exception as error:
+        print("VOLTBOT ERROR:", repr(error))
+
         raise HTTPException(
-        status_code=503,
-        detail=str(e)
-    )
+            status_code=503,
+            detail="VoltBot could not generate a response. Check the backend terminal."
+        )
