@@ -6,11 +6,27 @@ import {
   clearToken,
   getToken,
   getStations,
+  getMyStations,
   getMyBookings,
   getWallet,
   createBooking,
+  createStation,
+  updateStationStatus,
+  updateBookingStatus,
   topUpWallet,
   rescheduleBooking,
+  withdrawWallet,
+  getHostEarnings,
+  getAdminUsers,
+  updateAdminUserStatus,
+  getAdminStations,
+  getAdminBookings,
+  getAdminDashboard,
+  getKYCRequests,
+  reviewKYC,
+  getMyReviews,
+  submitReview,
+  askVoltBot,
   getArrayResponse
 } from './api';
 import {
@@ -217,6 +233,8 @@ export default function App() {
   const [aiMessages, setAiMessages] = useState([
     { sender: 'bot', text: 'Hello! I am VoltBot. How can I assist with your EV charging today?' }
   ]);
+  const [myReviews, setMyReviews] = useState([]);
+  const [reviewDrafts, setReviewDrafts] = useState({});
 
   // Trigger Toast helper
   const showToast = (msg, type = 'success') => {
@@ -227,19 +245,13 @@ export default function App() {
   };
 
   // Load the driver's live data from the backend.
-  const loadDriverData = async () => {
+  const loadRoleData = async (roleOverride = currentUser?.role) => {
+    if (!roleOverride) return;
+
     setDataLoading(true);
-    try {
-      const [stationResponse, bookingResponse, walletResponse] = await Promise.all([
-        getStations(),
-        getMyBookings(),
-        getWallet()
-      ]);
 
-      const stationList = getArrayResponse(stationResponse);
-      const bookingList = getArrayResponse(bookingResponse);
-
-      const normalizedStations = stationList.map((st, index) => ({
+    const normalizeStations = (items) =>
+      getArrayResponse(items).map((st, index) => ({
         ...st,
         id: st.id ?? `st-${st.db_id ?? index}`,
         db_id: st.db_id ?? st.id,
@@ -251,12 +263,13 @@ export default function App() {
         status: String(st.status ?? 'offline').toLowerCase(),
         rating: Number(st.rating ?? 0),
         reviews: Number(st.reviews ?? 0),
-        host: st.host ?? st.host_name ?? '',
+        host: st.host ?? '',
         availableSlots: st.available_slots ?? st.availableSlots ?? [],
         image: st.image ?? ''
       }));
 
-      const normalizedBookings = bookingList.map((bk, index) => {
+    const normalizeBookings = (items) =>
+      getArrayResponse(items).map((bk, index) => {
         const rawStatus = String(bk.status ?? 'pending').toLowerCase();
         const status = rawStatus.includes('pending')
           ? 'Pending Host Approval'
@@ -268,7 +281,7 @@ export default function App() {
           ...bk,
           id: bk.id ?? `bk-${bk.db_id ?? index}`,
           db_id: bk.db_id ?? bk.id,
-          stationName: bk.station_name ?? bk.stationName ?? bk.station?.name ?? 'Charging Station',
+          stationName: bk.station_name ?? bk.stationName ?? '',
           stationId: bk.station_id ?? bk.stationId,
           date: bk.date ?? '',
           timeSlot: bk.time_slot ?? bk.timeSlot ?? '',
@@ -279,22 +292,65 @@ export default function App() {
         };
       });
 
-      setStations(normalizedStations);
-      setBookings(normalizedBookings);
+    try {
+      if (roleOverride === 'driver') {
+        const [stationData, bookingData, walletData, reviewData] =
+          await Promise.all([
+            getStations(),
+            getMyBookings(),
+            getWallet(),
+            getMyReviews()
+          ]);
 
-      const balance = walletResponse.balance ??
-        walletResponse.wallet_balance ??
-        walletResponse.balance_amount;
+        setStations(normalizeStations(stationData));
+        setBookings(normalizeBookings(bookingData));
+        setDriverWallet(Number(walletData.balance ?? 0));
+        setMyReviews(getArrayResponse(reviewData));
+      }
 
-      if (balance !== undefined && balance !== null) {
-        setDriverWallet(Number(balance));
+      if (roleOverride === 'host') {
+        const [stationData, bookingData, walletData, earningData] =
+          await Promise.all([
+            getMyStations(),
+            getMyBookings(),
+            getWallet(),
+            getHostEarnings()
+          ]);
+
+        setStations(normalizeStations(stationData));
+        setBookings(normalizeBookings(bookingData));
+        setHostEarnings(Number(earningData.balance ?? walletData.balance ?? 0));
+      }
+
+      if (roleOverride === 'admin') {
+        const [
+          userData,
+          stationData,
+          bookingData,
+          kycData,
+          dashboardData
+        ] = await Promise.all([
+          getAdminUsers(),
+          getAdminStations(),
+          getAdminBookings(),
+          getKYCRequests(),
+          getAdminDashboard()
+        ]);
+
+        setUsers(getArrayResponse(userData));
+        setStations(normalizeStations(stationData));
+        setBookings(normalizeBookings(bookingData));
+        setKycRequests(getArrayResponse(kycData));
       }
     } catch (error) {
-      showToast(error.message || 'Unable to load your account data', 'error');
+      showToast(error.message || 'Unable to refresh dashboard data', 'error');
     } finally {
       setDataLoading(false);
     }
   };
+
+  const loadDriverData = () => loadRoleData('driver');
+
 
   // Restore an existing login after a page refresh.
   useEffect(() => {
@@ -310,14 +366,11 @@ export default function App() {
           role: user.role
         });
 
-        if (user.role === 'driver') {
-          setActiveTab('explore');
-          await loadDriverData();
-        } else if (user.role === 'host') {
-          setActiveTab('stations');
-        } else if (user.role === 'admin') {
-          setActiveTab('users');
-        }
+        if (user.role === 'driver') setActiveTab('explore');
+        if (user.role === 'host') setActiveTab('stations');
+        if (user.role === 'admin') setActiveTab('users');
+
+        await loadRoleData(user.role);
       } catch {
         clearToken();
         setCurrentUser(null);
@@ -325,6 +378,37 @@ export default function App() {
     };
     restoreSession();
   }, []);
+    useEffect(() => {
+      if (!currentUser) return;
+
+      loadRoleData(currentUser.role);
+
+      const refreshId = setInterval(() => {
+        loadRoleData(currentUser.role);
+      }, 10000);
+
+      return () => clearInterval(refreshId);
+    }, [currentUser?.id, currentUser?.role]);
+    useEffect(() => {
+    getStations()
+      .then(data => {
+        const items = getArrayResponse(data);
+        if (items.length > 0) {
+          setStations(items.map((st, index) => ({
+            ...st,
+            id: st.id ?? `st-${st.db_id ?? index}`,
+            db_id: st.db_id ?? st.id,
+            price: Number(st.price ?? 0),
+            status: String(st.status ?? 'offline').toLowerCase(),
+            availableSlots: st.available_slots ?? st.availableSlots ?? []
+          })));
+        }
+      })
+      .catch(() => {
+        // Keep the landing page available if the API is offline.
+      });
+  }, []);
+  
 
   // --- AUTH HANDLERS ---
   const handleOpenAuth = (role) => {
@@ -360,14 +444,11 @@ export default function App() {
         role: user.role
       });
 
-      if (user.role === 'driver') {
-        setActiveTab('explore');
-        await loadDriverData();
-      } else if (user.role === 'host') {
-        setActiveTab('stations');
-      } else if (user.role === 'admin') {
-        setActiveTab('users');
-      }
+      if (user.role === 'driver') setActiveTab('explore');
+      if (user.role === 'host') setActiveTab('stations');
+      if (user.role === 'admin') setActiveTab('users');
+
+      await loadRoleData(user.role);
 
       setAuthModalOpen(false);
       setAuthPassword('');
@@ -469,116 +550,191 @@ export default function App() {
     }
   };
 
+
+  const getDatabaseId = (item) =>
+  Number(item?.db_id ?? String(item?.id ?? '').replace(/^(st|bk|kyc)-/, ''));
+
   // --- HOST ACTIONS ---
-  const handleToggleStationStatus = (id) => {
-    setStations(prev => prev.map(st => {
-      if (st.id === id) {
-        const nextStatus = st.status === 'active' ? 'offline' : 'active';
-        showToast(`${st.name} is now ${nextStatus.toUpperCase()}`);
-        return { ...st, status: nextStatus };
-      }
-      return st;
-    }));
+  const handleToggleStationStatus = async (id) => {
+    try {
+      const station = stations.find(st => st.id === id);
+      if (!station) throw new Error('Station not found');
+
+      const nextStatus = station.status === 'active' ? 'offline' : 'active';
+
+      await updateStationStatus(getDatabaseId(station), nextStatus);
+      await loadRoleData(currentUser.role);
+
+      showToast(`${station.name} is now ${nextStatus.toUpperCase()}`);
+    } catch (error) {
+      showToast(error.message || 'Could not update station', 'error');
+    }
   };
 
-  const handleAddStation = (e) => {
+  const handleAddStation = async (e) => {
     e.preventDefault();
-    if (!newStation.name || !newStation.address) {
+
+    if (!newStation.name.trim() || !newStation.address.trim()) {
       showToast('Please fill out station name and address', 'error');
       return;
     }
-    const created = {
-      id: `st-${Date.now()}`,
-      name: newStation.name,
-      address: newStation.address,
-      lat: 12.9500,
-      lng: 77.6500,
-      power: newStation.power,
-      connector: newStation.connector,
-      price: parseFloat(newStation.price) || 15.0,
-      status: 'active',
-      rating: 5.0,
-      reviews: 1,
-      host: currentUser ? currentUser.name : 'Host User',
-      hostId: currentUser ? currentUser.id : 'h-101',
-      availableSlots: ['09:00 - 10:00', '11:00 - 12:00', '15:00 - 16:00'],
-      image: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&q=80&w=600'
-    };
-    setStations([created, ...stations]);
-    setNewStation({ name: '', address: '', power: '22 kW AC', connector: 'Type 2', price: '15.0' });
-    showToast('New charging station created and live!');
+
+    try {
+      await createStation({
+        name: newStation.name.trim(),
+        address: newStation.address.trim(),
+        lat: 12.95,
+        lng: 77.65,
+        power: newStation.power,
+        connector: newStation.connector || 'Type 2',
+        price: Number(newStation.price),
+        image: ''
+      });
+
+      await loadRoleData('host');
+
+      setNewStation({
+        name: '',
+        address: '',
+        power: '22 kW AC',
+        connector: 'Type 2',
+        price: '15.0'
+      });
+
+      showToast('Station saved to the shared database!');
+    } catch (error) {
+      showToast(error.message || 'Could not create station', 'error');
+    }
   };
 
-  const handleHostApproveBooking = (id) => {
-    setBookings(prev => prev.map(b => {
-      if (b.id === id) {
-        setHostEarnings(e => e + b.cost);
-        return { ...b, status: 'Approved' };
-      }
-      return b;
-    }));
-    showToast('Booking request approved! Earnings updated.');
+  const handleHostApproveBooking = async (id) => {
+    try {
+      const booking = bookings.find(b => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+
+      await updateBookingStatus(getDatabaseId(booking), 'Approved');
+      await loadRoleData('host');
+
+      showToast('Booking approved. Driver and host data refreshed.');
+    } catch (error) {
+      showToast(error.message || 'Could not approve booking', 'error');
+    }
   };
 
-  const handleHostDeclineBooking = (id) => {
-    setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'Declined' } : b));
-    showToast('Booking request declined.');
+  const handleHostDeclineBooking = async (id) => {
+    try {
+      const booking = bookings.find(b => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+
+      await updateBookingStatus(getDatabaseId(booking), 'Declined');
+      await loadRoleData('host');
+
+      showToast('Booking declined and driver refund processed.');
+    } catch (error) {
+      showToast(error.message || 'Could not decline booking', 'error');
+    }
   };
 
-  const handleWithdrawFunds = (e) => {
+  const handleWithdrawFunds = async (e) => {
     e.preventDefault();
-    const amt = parseFloat(withdrawAmount);
-    if (isNaN(amt) || amt > hostEarnings) {
-      showToast('Invalid or insufficient balance for withdrawal', 'error');
+
+    const amount = Number(withdrawAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0 || amount > hostEarnings) {
+      showToast('Enter a valid amount within your available balance', 'error');
       return;
     }
-    setHostEarnings(prev => prev - amt);
-    setWithdrawModalOpen(false);
-    showToast(`Withdrawal of ₹${amt.toFixed(2)} dispatched to your UPI account!`);
+
+    try {
+      await withdrawWallet(amount);
+      await loadRoleData('host');
+      setWithdrawModalOpen(false);
+      showToast(`₹${amount.toFixed(2)} withdrawal recorded.`);
+    } catch (error) {
+      showToast(error.message || 'Withdrawal failed', 'error');
+    }
   };
 
   // --- ADMIN ACTIONS ---
-  const handleToggleUserStatus = (userId) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const next = u.status === 'active' ? 'suspended' : 'active';
-        showToast(`User ${u.name} set to ${next.toUpperCase()}`);
-        return { ...u, status: next };
-      }
-      return u;
-    }));
+  const handleToggleUserStatus = async (userId) => {
+    try {
+      const target = users.find(u => String(u.id) === String(userId));
+      if (!target) throw new Error('User not found');
+
+      const nextStatus = target.status === 'active' ? 'suspended' : 'active';
+
+      await updateAdminUserStatus(getDatabaseId(target), nextStatus);
+      await loadRoleData('admin');
+
+      showToast(`User status changed to ${nextStatus}.`);
+    } catch (error) {
+      showToast(error.message || 'Could not update user', 'error');
+    }
   };
 
-  const handleApproveKYC = (kycId) => {
-    setKycRequests(prev => prev.map(k => k.id === kycId ? { ...k, status: 'approved' } : k));
-    showToast('Host KYC verification approved!');
+  const handleApproveKYC = async (kycId) => {
+    try {
+      await reviewKYC(getDatabaseId({ id: kycId }), 'approved');
+      await loadRoleData('admin');
+      showToast('KYC request approved.');
+    } catch (error) {
+      showToast(error.message || 'Could not approve KYC', 'error');
+    }
   };
 
-  const handleRejectKYC = (kycId) => {
-    setKycRequests(prev => prev.map(k => k.id === kycId ? { ...k, status: 'rejected' } : k));
-    showToast('Host KYC verification rejected');
+  const handleRejectKYC = async (kycId) => {
+    try {
+      await reviewKYC(getDatabaseId({ id: kycId }), 'rejected');
+      await loadRoleData('admin');
+      showToast('KYC request rejected.');
+    } catch (error) {
+      showToast(error.message || 'Could not reject KYC', 'error');
+    }
+  };
+
+  // --- DRIVER REVIEWS ---
+  const handleSubmitReview = async (booking) => {
+    const draft = reviewDrafts[booking.id] || {};
+    const rating = Number(draft.rating || 5);
+    const comment = draft.comment || '';
+
+    try {
+      await submitReview(getDatabaseId(booking), rating, comment);
+      await loadRoleData('driver');
+      setReviewDrafts(prev => ({
+        ...prev,
+        [booking.id]: { rating: 5, comment: '' }
+      }));
+      showToast('Thank you! Your review has been saved.');
+    } catch (error) {
+      showToast(error.message || 'Could not submit review', 'error');
+    }
   };
 
   // --- AI ASSISTANT ---
-  const handleSendAiMessage = (e) => {
+  const handleSendAiMessage = async (e) => {
     e.preventDefault();
-    if (!aiInput.trim()) return;
-    const userMsg = aiInput;
-    setAiMessages(prev => [...prev, { sender: 'user', text: userMsg }]);
+
+    const message = aiInput.trim();
+    if (!message) return;
+
+    setAiMessages(prev => [...prev, { sender: 'user', text: message }]);
     setAiInput('');
 
-    setTimeout(() => {
-      let reply = "VoltBot recommends checking charger power ratings (DC Fast vs AC) before booking for optimal charging time.";
-      if (userMsg.toLowerCase().includes('host') || userMsg.toLowerCase().includes('earn')) {
-        reply = "Hosts can list their EV charger in 3 minutes! Go to Host Auth and click 'Add Station' to start earning passive income.";
-      } else if (userMsg.toLowerCase().includes('wallet') || userMsg.toLowerCase().includes('upi') || userMsg.toLowerCase().includes('pay')) {
-        reply = "You can top up your Volt Wallet instantly via standard UPI apps (GPay, PhonePe, Paytm).";
-      } else if (userMsg.toLowerCase().includes('cancel') || userMsg.toLowerCase().includes('reschedule')) {
-        reply = "You can reschedule your slot directly in your Driver Bookings tab up to 30 minutes before start time.";
-      }
-      setAiMessages(prev => [...prev, { sender: 'bot', text: reply }]);
-    }, 600);
+    try {
+      const result = await askVoltBot(message);
+      setAiMessages(prev => [
+        ...prev,
+        { sender: 'bot', text: result.reply || 'I could not generate a response.' }
+      ]);
+    } catch (error) {
+      setAiMessages(prev => [
+        ...prev,
+        { sender: 'bot', text: error.message || 'VoltBot is temporarily unavailable.' }
+      ]);
+    }
   };
+
 
   // Filtered station list for search
   const filteredStations = stations.filter(st => {
@@ -1267,6 +1423,54 @@ export default function App() {
                               </div>
                               <p className="text-xs text-[#A3B3AA]">Date: {bk.date} | Slot: <span className="text-[#F4F6F0] font-mono">{bk.timeSlot}</span></p>
                               <p className="text-xs text-[#A3B3AA]">Vehicle: {bk.vehicle}</p>
+                              {bk.status === 'Confirmed' &&
+                                !myReviews.some(r => Number(r.booking_id) === Number(bk.db_id)) && (
+                                  <div className="mt-4 p-3 border border-[#2D3F36] bg-[#111916] space-y-2">
+                                    <div className="text-xs font-bold text-[#D9FF54]">
+                                      RATE THIS CHARGING EXPERIENCE
+                                    </div>
+
+                                    <select
+                                      value={reviewDrafts[bk.id]?.rating || 5}
+                                      onChange={e => setReviewDrafts(prev => ({
+                                        ...prev,
+                                        [bk.id]: {
+                                          ...prev[bk.id],
+                                          rating: Number(e.target.value)
+                                        }
+                                      }))}
+                                      className="bg-[#16201C] border border-[#2D3F36] p-2 text-xs text-[#F4F6F0]"
+                                    >
+                                      <option value={5}>5 - Excellent</option>
+                                      <option value={4}>4 - Very good</option>
+                                      <option value={3}>3 - Good</option>
+                                      <option value={2}>2 - Needs improvement</option>
+                                      <option value={1}>1 - Poor</option>
+                                    </select>
+
+                                    <textarea
+                                      value={reviewDrafts[bk.id]?.comment || ''}
+                                      onChange={e => setReviewDrafts(prev => ({
+                                        ...prev,
+                                        [bk.id]: {
+                                          ...prev[bk.id],
+                                          comment: e.target.value
+                                        }
+                                      }))}
+                                      placeholder="Write a review (optional)"
+                                      maxLength={1000}
+                                      className="w-full bg-[#16201C] border border-[#2D3F36] p-2 text-xs text-[#F4F6F0]"
+                                    />
+
+                                    <button
+                                      onClick={() => handleSubmitReview(bk)}
+                                      className="px-3 py-2 bg-[#D9FF54] text-[#111916] text-xs font-bold"
+                                    >
+                                      Submit Review
+                                    </button>
+                                  </div>
+                                )}
+
                             </div>
                             <div className="flex items-center gap-4">
                               <span className="text-lg font-bold text-[#D9FF54]">₹{Number(bk.cost || 0).toFixed(2)}</span>
@@ -1277,10 +1481,10 @@ export default function App() {
                                     onChange={e => setRescheduleSlot(e.target.value)}
                                     className="bg-[#111916] border border-[#2D3F36] px-2 py-1 text-xs text-[#F4F6F0]"
                                   >
-                                    <option value="">Select New Time Slot</option>
-                                    <option value="12:00 - 13:00">12:00 - 13:00</option>
-                                    <option value="16:00 - 17:00">16:00 - 17:00</option>
-                                    <option value="19:00 - 20:00">19:00 - 20:00</option>
+                                    <option value="">Select a slot...</option>
+                                    {(stations.find(st => String(st.db_id) === String(bk.station_id))?.availableSlots || []).map(slot => (
+                                    <option key={slot} value={slot}>{slot}</option>
+                                    ))}
                                   </select>
                                   <button
                                     onClick={() => handleReschedule(bk.id)}
