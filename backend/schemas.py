@@ -1,37 +1,37 @@
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 class LoginInput(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
-    role: str
+ email:EmailStr
+ password:str=Field(min_length=1)
+ role:str
 class RegisterInput(BaseModel):
-    name: str = Field(min_length=2,max_length=100)
-    email: EmailStr
-    password: str = Field(min_length=8,max_length=128)
-    role: str
+ name:str=Field(min_length=2,max_length=100)
+ email:EmailStr
+ password:str=Field(min_length=8,max_length=128)
+ role:str
 class StationInput(BaseModel):
-    name: str = Field(min_length=2,max_length=150)
-    address: str = Field(min_length=5,max_length=250)
-    lat: float = 12.95
-    lng: float = 77.65
-    power: str
-    connector: str = "Type 2"
-    price: float = Field(gt=0,le=10000)
-    image: Optional[str] = None
+ name:str
+ address:str
+ lat:float=12.95
+ lng:float=77.65
+ power:str
+ connector:str="Type 2"
+ price:float=Field(gt=0)
+ image:Optional[str]=None
 class BookingInput(BaseModel):
-    station_id: int = Field(gt=0)
-    date: str
-    time_slot: str
-    vehicle: str = "EV"
+ station_id:int
+ date:str
+ time_slot:str
+ vehicle:str="EV"
 class RescheduleInput(BaseModel):
-    date: str
-    time_slot: str
+ date:str
+ time_slot:str
 class StatusInput(BaseModel):
-    status: str
+ status:str
 class TopUpInput(BaseModel):
-    amount: float = Field(gt=0,le=100000)
+ amount:float=Field(gt=0)
 class WithdrawalInput(BaseModel):
-    amount: float = Field(gt=0,le=100000)
+ amount:float=Field(gt=0)
 class KYCInput(BaseModel):
-    property_type: str = Field(min_length=2,max_length=150)
-    document_type: str = Field(min_length=2,max_length=150)
+ property_type:str
+ document_type:str
