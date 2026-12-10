@@ -18,7 +18,7 @@ class AdminHostInput(BaseModel):
 
 class LoginInput(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=1)
+    password: str
     role: str
 
 
@@ -27,6 +27,8 @@ class RegisterInput(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: str
+    property_type: Optional[str] = None
+    document_type: Optional[str] = None
 
 
 class StationInput(BaseModel):

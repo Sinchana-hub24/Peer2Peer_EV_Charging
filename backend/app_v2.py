@@ -4,7 +4,10 @@ import os
 from datetime import date, datetime
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import (
+    FastAPI, Depends, HTTPException,
+    UploadFile, File, Form
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import text, func
@@ -12,12 +15,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from database import Base, engine, get_db, SessionLocal
-from models import User, Station, Booking, Transaction, KYCRequest, Review
-from schemas import (
-    LoginInput, RegisterInput, StationInput, BookingInput,
-    RescheduleInput, StatusInput, TopUpInput, WithdrawalInput,
-    KYCInput, ReviewInput, ChatInput
-)
+from models import User, Station, Booking, Transaction, KYCRequest, Review, KYCDocument
+
 from auth import (
     hash_password, verify_password,
     create_access_token, decode_access_token
@@ -29,8 +28,34 @@ from schemas import (
     KYCInput, ReviewInput, ChatInput
 )
 
-load_dotenv()
+from pathlib import Path
+from uuid import uuid4
 
+load_dotenv()
+ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
+
+MAX_UPLOAD_SIZE = 5 * 1024 * 1024  # 5 MB
+ALLOWED_CONTENT_TYPES = {
+    ".pdf": {"application/pdf"},
+    ".png": {"image/png"},
+    ".jpg": {"image/jpeg"},
+    ".jpeg": {"image/jpeg"}
+}
+
+def validate_file_signature(file_bytes: bytes, extension: str) -> bool:
+    if extension == ".pdf":
+        return file_bytes.startswith(b"%PDF-")
+
+    if extension == ".png":
+        return file_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+
+    if extension in {".jpg", ".jpeg"}:
+        return file_bytes.startswith(b"\xff\xd8\xff")
+
+    return False
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = BASE_DIR / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="VoltShare API", version="3.0.0")
 security = HTTPBearer(auto_error=False)
 
@@ -246,21 +271,32 @@ def current_user(
     if user.status != "active":
         raise HTTPException(status_code=403, detail="Account suspended")
     
-    if user.role == "host" and not host_kyc_approved(db, user.id):
-        raise HTTPException(
-            status_code=403,
-            detail="Host portal access is locked until KYC approval."
-        )
 
     return user
 
 
+
 def role(*allowed_roles):
-    def check(user=Depends(current_user)):
+    def check(
+        user=Depends(current_user),
+        db: Session = Depends(get_db)
+    ):
         if user.role not in allowed_roles:
-            raise HTTPException(status_code=403, detail="Permission denied")
+            raise HTTPException(
+                status_code=403,
+                detail="Permission denied"
+            )
+
+        if user.role == "host" and not host_kyc_approved(db, user.id):
+            raise HTTPException(
+                status_code=403,
+                detail="Host portal access is locked until KYC approval."
+            )
+
         return user
+
     return check
+
 
 
 def output_user(user):
@@ -364,7 +400,7 @@ def register(data: RegisterInput, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "Email already registered")
 
-        user = User(
+    user = User(
         name=data.name.strip(),
         email=email,
         password_hash=hash_password(data.password),
@@ -394,11 +430,6 @@ def register(data: RegisterInput, db: Session = Depends(get_db)):
         "user": output_user(user)
     }
 
-    return {
-        "access_token": create_access_token(user.id, user.role),
-        "token_type": "bearer",
-        "user": output_user(user)
-    }
 
 
 @app.post("/api/auth/login")
@@ -416,11 +447,7 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
     if user.status != "active":
         raise HTTPException(403, "Account suspended")
 
-    if user.role == "host" and not host_kyc_approved(db, user.id):
-        raise HTTPException(
-            status_code=403,
-            detail="Your KYC is not approved yet. You cannot access the Host Portal until the administrator approves it."
-        )
+
 
     return {
         "access_token": create_access_token(user.id, user.role),
@@ -864,16 +891,38 @@ def kyc_list(
 def kyc_submit(
     data: KYCInput,
     db: Session = Depends(get_db),
-    user=Depends(role("host"))
+    user=Depends(current_user)
 ):
-    item = KYCRequest(
-        host_id=user.id,
-        property_type=data.property_type,
-        document_type=data.document_type,
-        status="pending"
-    )
+    if user.role != "host":
+        raise HTTPException(
+            status_code=403,
+            detail="Only hosts can submit KYC requests."
+        )
 
-    db.add(item)
+    item = db.query(KYCRequest).filter(
+        KYCRequest.host_id == user.id
+    ).order_by(KYCRequest.id.desc()).first()
+
+    if item:
+        if item.status == "approved":
+            raise HTTPException(
+                status_code=400,
+                detail="Your KYC is already approved."
+            )
+
+        item.property_type = data.property_type
+        item.document_type = data.document_type
+        item.status = "pending"
+
+    else:
+        item = KYCRequest(
+            host_id=user.id,
+            property_type=data.property_type,
+            document_type=data.document_type,
+            status="pending"
+        )
+        db.add(item)
+
     commit_or_rollback(db)
     db.refresh(item)
 
@@ -883,6 +932,94 @@ def kyc_submit(
         "status": item.status
     }
 
+@app.post("/api/kyc/{kyc_id}/documents")
+async def upload_kyc_document(
+    kyc_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    if user.role != "host":
+        raise HTTPException(
+            status_code=403,
+            detail="Only hosts can upload KYC documents."
+        )
+
+    # Find this host's pending KYC request
+    kyc = db.query(KYCRequest).filter(
+        KYCRequest.id == kyc_id,
+        KYCRequest.host_id == user.id,
+        KYCRequest.status == "pending"
+    ).first()
+
+    if not kyc:
+        raise HTTPException(
+            status_code=404,
+            detail="Pending KYC request not found."
+        )
+
+    # Validate file extension
+    extension = Path(file.filename or "").suffix.lower()
+
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file format."
+        )
+
+    # Validate MIME type
+    if file.content_type not in ALLOWED_CONTENT_TYPES[extension]:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid file content type."
+        )
+
+    # Read and check file size
+    file_bytes = await file.read(MAX_UPLOAD_SIZE + 1)
+
+    if len(file_bytes) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=400,
+            detail="File exceeds the 5 MB limit."
+        )
+
+    # Validate actual file signature
+    if not validate_file_signature(file_bytes, extension):
+        raise HTTPException(
+            status_code=400,
+            detail="File content does not match its extension."
+        )
+
+    # Generate a safe, unique filename
+    saved_filename = f"{uuid4().hex}{extension}"
+    file_path = UPLOAD_DIR / saved_filename
+
+    file_path.write_bytes(file_bytes)
+
+    # Create document database record
+    document = KYCDocument(
+        kyc_request_id=kyc.id,
+        original_filename=Path(file.filename).name,
+        storage_path=str(file_path),
+        content_type=file.content_type,
+        processing_status="pending"
+    )
+
+    try:
+        db.add(document)
+        commit_or_rollback(db)
+        db.refresh(document)
+
+    except Exception:
+        file_path.unlink(missing_ok=True)
+        raise
+
+    return {
+        "message": "Document uploaded successfully.",
+        "document_id": document.id,
+        "filename": document.original_filename,
+        "processing_status": document.processing_status
+    }
 
 @app.patch("/api/kyc/{kid}")
 def kyc_review(
@@ -1124,47 +1261,54 @@ def create_review(
 
 # -------------------- AI CHATBOT --------------------
 
+
 @app.post("/api/chat")
 def voltbot(
     data: ChatInput,
     user=Depends(current_user)
 ):
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="VoltBot AI is not configured. Add OPENAI_API_KEY to backend/.env."
+            detail="VoltBot AI is not configured. Add GEMINI_API_KEY to backend/.env."
         )
 
     try:
-        from openai import OpenAI
+        from google import genai
+        from google.genai import types
 
-        client = OpenAI(api_key=api_key, timeout=30.0)
+        client = genai.Client(api_key=api_key)
 
-        response = client.responses.create(
-            model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
-            instructions=(
-                "You are VoltBot, the helpful AI assistant for VoltShare, "
-                "a peer-to-peer EV charging platform in Bengaluru, India. "
-                f"The current user role is {user.role}. "
-                "Explain station discovery, EV connectors, charging power, "
-                "bookings, wallet history, host earnings, KYC and account "
-                "navigation in simple language. Never claim to have made a "
-                "booking, changed a wallet, approved a request, or transferred "
-                "money. Never ask for passwords, tokens, API keys or payment "
-                "credentials. Do not disclose another user's private data. "
-                "Keep answers concise and friendly."
+        response = client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            contents=data.message,
+            config=types.GenerateContentConfig(
+                system_instruction=(
+                    "You are VoltBot, the helpful AI assistant for VoltShare, "
+                    "a peer-to-peer EV charging platform in Bengaluru, India. "
+                    f"The current user role is {user.role}. "
+                    "Explain station discovery, EV connectors, charging power, "
+                    "bookings, wallet history, host earnings, KYC and account "
+                    "navigation in simple language. Never claim to have made a "
+                    "booking, changed a wallet, approved a request, or transferred "
+                    "money. Never ask for passwords, tokens, API keys or payment "
+                    "credentials. Do not disclose another user's private data. "
+                    "Keep answers concise and friendly."
+                ),
+                temperature=0.4,
             ),
-            input=data.message
         )
 
-        return {"reply": response.output_text}
+        return {
+            "reply": response.text or "I could not generate a response."
+        }
 
     except HTTPException:
         raise
-    except Exception:
+    except Exception as e:
         raise HTTPException(
-            status_code=503,
-            detail="VoltBot is temporarily unavailable. Please try again."
-        )
+        status_code=503,
+        detail=str(e)
+    )

@@ -113,3 +113,29 @@ class Review(Base):
     booking = relationship("Booking", back_populates="review")
     station = relationship("Station", back_populates="review_items")
     driver = relationship("User", back_populates="reviews")
+
+
+class KYCDocument(Base):
+    __tablename__ = "kyc_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    kyc_request_id = Column(
+        Integer,
+        ForeignKey("kyc_requests.id"),
+        nullable=False
+    )
+
+    original_filename = Column(String(255), nullable=False)
+    storage_path = Column(String(500), nullable=False)
+    content_type = Column(String(100))
+
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+    # OCR results
+    extracted_text = Column(Text, default="")
+
+    # CLIP classification results
+    predicted_document_type = Column(String(150))
+    clip_similarity = Column(Float)
+
+    processing_status = Column(String(30), default="pending")

@@ -38,3 +38,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Uploaded KYC documents (never commit identity documents)
+backend/uploads/
